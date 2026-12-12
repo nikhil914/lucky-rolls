@@ -1,0 +1,183 @@
+[gd_resource type="Resource" script_class="RunDef" format=3]
+
+[ext_resource type="Script" path="res://rules/charm_def.gd" id="1_mgecc"]
+[ext_resource type="Script" path="res://rules/hand_def.gd" id="2_pg6wp"]
+[ext_resource type="Script" path="res://rules/run_def.gd" id="3_ci8a1"]
+
+[sub_resource type="Resource" id="Resource_hu1rs"]
+script = ExtResource("1_mgecc")
+id = "pair_pals"
+title = "Pair Pals"
+text = "+4 mult on a pair or better"
+value = 4.0
+min_rank = 1
+hands = PackedInt32Array()
+
+[sub_resource type="Resource" id="Resource_d6h08"]
+script = ExtResource("1_mgecc")
+id = "sixth_sense"
+title = "Sixth Sense"
+text = "Each scoring 6 gives +12 chips"
+kind = 1
+value = 12.0
+face = 6
+hands = PackedInt32Array()
+
+[sub_resource type="Resource" id="Resource_l0ugk"]
+script = ExtResource("1_mgecc")
+id = "ladder"
+title = "Ladder"
+text = "x1.5 mult on straights"
+kind = 2
+value = 1.5
+hands = PackedInt32Array(4, 6)
+price = 6
+
+[sub_resource type="Resource" id="Resource_dtr3i"]
+script = ExtResource("1_mgecc")
+id = "even_keel"
+title = "Even Keel"
+text = "Each scoring even die gives +4 chips"
+kind = 3
+value = 4.0
+hands = PackedInt32Array()
+
+[sub_resource type="Resource" id="Resource_l0dav"]
+script = ExtResource("1_mgecc")
+id = "spare_hand"
+title = "Spare Hand"
+text = "+1 reroll every hand"
+kind = 4
+value = 1.0
+hands = PackedInt32Array()
+price = 5
+
+[sub_resource type="Resource" id="Resource_21snu"]
+script = ExtResource("1_mgecc")
+id = "opening_act"
+title = "Opening Act"
+text = "x2 mult on the first hand of a table"
+kind = 5
+value = 2.0
+hands = PackedInt32Array()
+price = 6
+
+[sub_resource type="Resource" id="Resource_soyk3"]
+script = ExtResource("1_mgecc")
+id = "steady_grip"
+title = "Steady Grip"
+text = "+2 mult for each held die"
+kind = 6
+value = 2.0
+hands = PackedInt32Array()
+price = 5
+
+[sub_resource type="Resource" id="Resource_1kwlg"]
+script = ExtResource("1_mgecc")
+id = "big_house"
+title = "Big House"
+text = "x2 mult on a full house"
+kind = 2
+value = 2.0
+hands = PackedInt32Array(5)
+price = 5
+
+[sub_resource type="Resource" id="Resource_ag3vf"]
+script = ExtResource("1_mgecc")
+id = "crowd"
+title = "Crowd"
+text = "+8 mult on three of a kind or better"
+value = 8.0
+min_rank = 3
+hands = PackedInt32Array()
+price = 6
+
+[sub_resource type="Resource" id="Resource_owgr4"]
+script = ExtResource("1_mgecc")
+id = "lucky_ones"
+title = "Lucky Ones"
+text = "Each scoring 1 gives +20 chips"
+kind = 1
+value = 20.0
+face = 1
+hands = PackedInt32Array()
+price = 3
+
+[sub_resource type="Resource" id="Resource_damxn"]
+script = ExtResource("1_mgecc")
+id = "pile_on"
+title = "Pile On"
+text = "+3 mult on two pair or better"
+value = 3.0
+min_rank = 2
+hands = PackedInt32Array()
+price = 5
+
+[sub_resource type="Resource" id="Resource_v3ot6"]
+script = ExtResource("1_mgecc")
+id = "quad_squad"
+title = "Quad Squad"
+text = "x3 mult on four or five of a kind"
+kind = 2
+value = 3.0
+hands = PackedInt32Array(7, 8)
+price = 7
+
+[sub_resource type="Resource" id="Resource_yru81"]
+script = ExtResource("2_pg6wp")
+title = "High die"
+chips = 5
+
+[sub_resource type="Resource" id="Resource_x2nhu"]
+script = ExtResource("2_pg6wp")
+title = "Pair"
+chips = 10
+mult = 2
+
+[sub_resource type="Resource" id="Resource_gxxfx"]
+script = ExtResource("2_pg6wp")
+title = "Two pair"
+chips = 20
+mult = 2
+
+[sub_resource type="Resource" id="Resource_mph81"]
+script = ExtResource("2_pg6wp")
+title = "Three of a kind"
+chips = 30
+mult = 3
+
+[sub_resource type="Resource" id="Resource_ytail"]
+script = ExtResource("2_pg6wp")
+title = "Small straight"
+chips = 30
+mult = 4
+
+[sub_resource type="Resource" id="Resource_ttxfb"]
+script = ExtResource("2_pg6wp")
+title = "Full house"
+chips = 40
+mult = 4
+
+[sub_resource type="Resource" id="Resource_dshs2"]
+script = ExtResource("2_pg6wp")
+title = "Large straight"
+chips = 40
+mult = 5
+
+[sub_resource type="Resource" id="Resource_6w6i5"]
+script = ExtResource("2_pg6wp")
+title = "Four of a kind"
+chips = 60
+mult = 7
+
+[sub_resource type="Resource" id="Resource_unpaj"]
+script = ExtResource("2_pg6wp")
+title = "Five of a kind"
+chips = 100
+mult = 10
+
+[resource]
+script = ExtResource("3_ci8a1")
+targets = PackedInt32Array(60, 140, 260, 420, 650, 950, 1350, 1900)
+hands = Array[ExtResource("2_pg6wp")]([SubResource("Resource_yru81"), SubResource("Resource_x2nhu"), SubResource("Resource_gxxfx"), SubResource("Resource_mph81"), SubResource("Resource_ytail"), SubResource("Resource_ttxfb"), SubResource("Resource_dshs2"), SubResource("Resource_6w6i5"), SubResource("Resource_unpaj")])
+charms = Array[ExtResource("1_mgecc")]([SubResource("Resource_hu1rs"), SubResource("Resource_d6h08"), SubResource("Resource_l0ugk"), SubResource("Resource_dtr3i"), SubResource("Resource_l0dav"), SubResource("Resource_21snu"), SubResource("Resource_soyk3"), SubResource("Resource_1kwlg"), SubResource("Resource_ag3vf"), SubResource("Resource_owgr4"), SubResource("Resource_damxn"), SubResource("Resource_v3ot6")])
