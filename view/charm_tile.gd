@@ -1,0 +1,93 @@
+class_name CharmTile
+extends Button
+## A charm slot: role band with icon, short effect, name. Empty slots draw a dashed outline.
+
+var charm: CharmDef
+var selected: bool = false:
+	set(v):
+		selected = v
+		queue_redraw()
+var pulse_amount: float = 0.0:
+	set(v):
+		pulse_amount = v
+		queue_redraw()
+
+## Hides the name line, for places that print the name beside the tile.
+var compact: bool = false
+var _effect: Label
+var _name: Label
+
+
+static func make(c: CharmDef, h: float = Look.TILE_H) -> CharmTile:
+	var t: CharmTile = CharmTile.new()
+	t.charm = c
+	t.custom_minimum_size = Vector2(0, h)
+	t.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	return t
+
+
+func _ready() -> void:
+	flat = true
+	focus_mode = Control.FOCUS_ALL if charm != null else Control.FOCUS_NONE
+	for state: String in ["normal", "hover", "pressed", "hover_pressed", "focus", "disabled"]:
+		add_theme_stylebox_override(state, StyleBoxEmpty.new())
+	clip_contents = false
+	var box: VBoxContainer = Ui.vbox(2)
+	box.set_anchors_preset(Control.PRESET_FULL_RECT)
+	box.offset_top = custom_minimum_size.y * 0.3
+	box.offset_left = 8
+	box.offset_right = -8
+	box.offset_bottom = -8
+	box.alignment = BoxContainer.ALIGNMENT_CENTER
+	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(box)
+	_effect = Ui.label("", Look.LABEL, Ui.TEXT)
+	_name = Ui.label("", Look.CAPTION, Ui.MUTED)
+	for l: Label in [_effect, _name]:
+		l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		l.max_lines_visible = 2
+		box.add_child(l)
+	if charm != null:
+		_effect.text = Str.charm_short(charm)
+		_name.text = charm.title
+		_name.visible = not compact
+		accessibility_name = "%s: %s" % [charm.title, charm.text]
+	else:
+		accessibility_name = Str.EMPTY_SLOT
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+	focus_entered.connect(queue_redraw)
+	focus_exited.connect(queue_redraw)
+
+
+func pulse() -> void:
+	if Look.reduce_motion():
+		return
+	pulse_amount = 1.0
+	create_tween().tween_property(self, "pulse_amount", 0.0, Look.SLOW).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+
+
+func _draw() -> void:
+	var grow: float = pulse_amount * 8.0
+	var r: Rect2 = Rect2(Vector2(-grow, -grow), size + Vector2(grow, grow) * 2.0)
+	if charm == null:
+		var dash: StyleBoxFlat = Ui.box(Color(0, 0, 0, 0), 24)
+		dash.border_color = Ui.PANEL_HI
+		dash.set_border_width_all(4)
+		draw_style_box(dash, r)
+		draw_circle(size * 0.5, 10.0, Ui.PANEL_HI)
+		return
+	var role: Color = Look.role_color(charm.kind)
+	var card: StyleBoxFlat = Ui.box(Ui.PANEL_HI, 24)
+	if selected or has_focus():
+		card.border_color = Ui.TEXT
+		card.set_border_width_all(4)
+	elif pulse_amount > 0.0:
+		card.border_color = role
+		card.set_border_width_all(int(4 + pulse_amount * 4))
+	draw_style_box(card, r)
+	var band: Rect2 = Rect2(r.position, Vector2(r.size.x, size.y * 0.27))
+	var band_box: StyleBoxFlat = Ui.box(role, 24)
+	band_box.corner_radius_bottom_left = 0
+	band_box.corner_radius_bottom_right = 0
+	draw_style_box(band_box, band)
+	Glyph.draw(self, Look.role_icon(charm.kind), band.get_center(), band.size.y * 0.32, Ui.BG)

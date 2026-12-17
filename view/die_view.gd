@@ -1,8 +1,9 @@
 class_name DieView
-extends Control
-## One die. Tap to hold. Face 7 draws as a star.
+extends Button
+## One die on the table. Tap or press to hold. Face 7 draws as a star.
 
 signal tapped(index: int)
+signal landed(index: int)
 
 const PIPS: Dictionary = {
 	1: [Vector2(0, 0)],
@@ -12,58 +13,164 @@ const PIPS: Dictionary = {
 	5: [Vector2(-1, -1), Vector2(1, -1), Vector2(0, 0), Vector2(-1, 1), Vector2(1, 1)],
 	6: [Vector2(-1, -1), Vector2(1, -1), Vector2(-1, 0), Vector2(1, 0), Vector2(-1, 1), Vector2(1, 1)],
 }
-const SHAKE_TIME: float = 0.3
+const TUMBLE_TIME: float = 0.3
+const TUMBLE_STEP: float = 0.05
+const FLOAT_TIME: float = 0.6
 
 var index: int = 0
 var face: int = 1
 var held: bool = false
 var scoring: bool = false
-var accent: Color = Color.WHITE
-var _shake: float = 0.0
+var accent: Color = Look.MULT
+## 0 on the table, 1 fully lifted.
+var lift: float = 0.0:
+	set(v):
+		lift = v
+		queue_redraw()
+## Squash after landing or a score bump, 0 at rest.
+var squash: float = 0.0:
+	set(v):
+		squash = v
+		queue_redraw()
+
+var _shown: int = 1
+var _tumble: float = 0.0
+var _tumble_next: float = 0.0
+var _float_text: String = ""
+var _float_t: float = 0.0
+var _rng: RandomNumberGenerator = RandomNumberGenerator.new()
+var _lift_tween: Tween
 
 
 func _ready() -> void:
-	mouse_filter = Control.MOUSE_FILTER_STOP
+	flat = true
+	focus_mode = Control.FOCUS_ALL
+	for state: String in ["normal", "hover", "pressed", "hover_pressed", "focus", "disabled"]:
+		add_theme_stylebox_override(state, StyleBoxEmpty.new())
+	_rng.randomize()
+	pressed.connect(func() -> void: tapped.emit(index))
+	focus_entered.connect(queue_redraw)
+	focus_exited.connect(queue_redraw)
 
 
-func show_face(f: int, is_held: bool, is_scoring: bool, rolled: bool) -> void:
+## tumble: show a short roll before landing on f. delay staggers dice.
+func show_face(f: int, is_held: bool, is_scoring: bool, tumble: bool = false, delay: float = 0.0) -> void:
 	face = f
-	held = is_held
 	scoring = is_scoring
-	if rolled:
-		_shake = SHAKE_TIME
+	if is_held != held or _lift_tween == null:
+		held = is_held
+		_animate_lift()
+	if tumble and not Look.reduce_motion():
+		_tumble = TUMBLE_TIME + delay
+		_tumble_next = 0.0
+		_shown = _rng.randi_range(1, 6)
+	else:
+		_tumble = 0.0
+		_shown = face
+	accessibility_name = Str.die_a11y(index, face, held, scoring)
 	queue_redraw()
 
 
-func _gui_input(event: InputEvent) -> void:
-	var mb: InputEventMouseButton = event as InputEventMouseButton
-	if mb != null and mb.pressed and mb.button_index == MOUSE_BUTTON_LEFT:
-		tapped.emit(index)
+func is_tumbling() -> bool:
+	return _tumble > 0.0
+
+
+## Bounce with a floating label, used while a score counts up.
+func bump(text: String) -> void:
+	_float_text = text
+	_float_t = FLOAT_TIME
+	if Look.reduce_motion():
+		queue_redraw()
+		return
+	squash = 1.0
+	create_tween().tween_property(self, "squash", 0.0, Look.BASE).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+
+
+func _animate_lift() -> void:
+	if _lift_tween != null:
+		_lift_tween.kill()
+	var to: float = 1.0 if held else 0.0
+	if Look.reduce_motion():
+		lift = to
+		_lift_tween = create_tween()
+		return
+	_lift_tween = create_tween()
+	_lift_tween.tween_property(self, "lift", to, Look.FAST).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 
 
 func _process(delta: float) -> void:
-	if _shake > 0.0:
-		_shake -= delta
+	if _tumble > 0.0:
+		_tumble -= delta
+		_tumble_next -= delta
+		if _tumble <= 0.0:
+			_shown = face
+			squash = 0.6
+			create_tween().tween_property(self, "squash", 0.0, Look.FAST)
+			landed.emit(index)
+		elif _tumble_next <= 0.0 and _tumble < TUMBLE_TIME:
+			_tumble_next = TUMBLE_STEP
+			var f: int = _rng.randi_range(1, 6)
+			_shown = f if f != _shown else f % 6 + 1
+		queue_redraw()
+	if _float_t > 0.0:
+		_float_t -= delta
 		queue_redraw()
 
 
 func _draw() -> void:
-	var s: float = minf(size.x, size.y) * 0.86
-	var lift: float = -s * 0.12 if held else 0.0
-	var jitter: Vector2 = Vector2(sin(_shake * 70.0), cos(_shake * 55.0)) * s * 0.06 * (_shake / SHAKE_TIME)
-	var c: Vector2 = Vector2(size.x * 0.5, size.y * 0.45 + lift) + jitter
-	var r: Rect2 = Rect2(c - Vector2(s, s) * 0.5, Vector2(s, s))
-	draw_style_box(Ui.box(Color(0, 0, 0, 0.35), int(s * 0.18)), Rect2(r.position + Vector2(0, s * 0.08 - lift), r.size))
-	var body: StyleBoxFlat = Ui.box(Color("#f4f1ea"), int(s * 0.18))
+	var s: float = minf(size.x, size.y * 0.8) * 0.86
+	var up: float = -s * 0.12 * lift
+	var tumbling: bool = _tumble > 0.0 and _tumble < TUMBLE_TIME
+	var wobble: float = sin(_tumble * 40.0) * 0.12 if tumbling else 0.0
+	var c: Vector2 = Vector2(size.x * 0.5, size.y * 0.42 + up)
+	var sq: Vector2 = Vector2(1.0 + squash * 0.08, 1.0 - squash * 0.08)
+	draw_set_transform(c, wobble, sq)
+	var r: Rect2 = Rect2(-Vector2(s, s) * 0.5, Vector2(s, s))
+	var radius: int = int(s * 0.2)
+	draw_style_box(Ui.box(Color(0, 0, 0, 0.35), radius), Rect2(r.position + Vector2(0, s * 0.07 - up), r.size))
+	var body: StyleBoxFlat = Ui.box(Look.IVORY, radius)
 	if held:
 		body.border_color = accent
-		body.set_border_width_all(int(s * 0.06))
+		body.set_border_width_all(int(s * 0.055))
 	draw_style_box(body, r)
-	var ink: Color = Color("#d9435a") if scoring else Color("#2b2d3a")
-	if face == Scorer.STAR:
-		draw_colored_polygon(StarRow.star_points(c, s * 0.36), Ui.GOLD.darkened(0.1))
-	else:
-		for p: Vector2 in PIPS.get(face, []):
-			draw_circle(c + p * s * 0.27, s * 0.085, ink)
+	paint_face(self, Vector2.ZERO, s, _shown, Look.PIP)
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	var font: Font = get_theme_default_font()
+	var base_y: float = size.y * 0.42 + s * 0.5
+	if scoring and not tumbling:
+		var bar: Rect2 = Rect2(Vector2(size.x * 0.5 - s * 0.3, base_y + s * 0.14), Vector2(s * 0.6, s * 0.06))
+		draw_style_box(Ui.box(Look.CHIPS, int(s * 0.03)), bar)
 	if held:
-		draw_string(get_theme_default_font(), Vector2(0, size.y - 6), "HELD", HORIZONTAL_ALIGNMENT_CENTER, size.x, Ui.FONT_SMALL - 6, accent)
+		var tab_w: float = s * 0.82
+		var tab: Rect2 = Rect2(Vector2(size.x * 0.5 - tab_w * 0.5, base_y + s * 0.24), Vector2(tab_w, s * 0.26))
+		draw_style_box(Ui.box(accent, int(s * 0.13)), tab)
+		draw_string(font, Vector2(tab.position.x, tab.position.y + tab.size.y * 0.78), "HELD", HORIZONTAL_ALIGNMENT_CENTER, tab.size.x, Look.CAPTION - 6, Ui.BG)
+	if has_focus():
+		draw_arc(Vector2(size.x * 0.5, size.y * 0.42 + up), s * 0.74, 0, TAU, 48, Ui.TEXT, 4.0, true)
+	if _float_t > 0.0 and _float_text != "":
+		var k: float = 1.0 - _float_t / FLOAT_TIME
+		var y: float = size.y * 0.42 + up - s * 0.55 - k * s * 0.35
+		var col: Color = Look.CHIPS
+		col.a = 1.0 - k * k
+		draw_string(font, Vector2(0, y), _float_text, HORIZONTAL_ALIGNMENT_CENTER, size.x, Look.HEADING, col)
+
+
+## Draws the face of a die of side s centred at c, pips or star.
+static func paint_face(ci: CanvasItem, c: Vector2, s: float, f: int, ink: Color) -> void:
+	if f == Scorer.STAR:
+		ci.draw_colored_polygon(StarRow.star_points(c, s * 0.36), Look.CHIPS.darkened(0.15))
+		return
+	for p: Vector2 in PIPS.get(f, []):
+		ci.draw_circle(c + p * s * 0.27, s * 0.085, ink)
+
+
+## Draws a whole small die, for guides and the title.
+static func paint_die(ci: CanvasItem, c: Vector2, s: float, f: int, outline: Color = Color(0, 0, 0, 0)) -> void:
+	var r: Rect2 = Rect2(c - Vector2(s, s) * 0.5, Vector2(s, s))
+	ci.draw_style_box(Ui.box(Color(0, 0, 0, 0.3), int(s * 0.2)), Rect2(r.position + Vector2(0, s * 0.06), r.size))
+	var body: StyleBoxFlat = Ui.box(Look.IVORY, int(s * 0.2))
+	if outline.a > 0.0:
+		body.border_color = outline
+		body.set_border_width_all(maxi(2, int(s * 0.05)))
+	ci.draw_style_box(body, r)
+	paint_face(ci, c, s, f, Look.PIP)

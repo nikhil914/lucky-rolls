@@ -61,6 +61,12 @@ func set_value(key: String, value: Variant) -> void:
 	flush()
 
 
+func clear_value(key: String) -> void:
+	if data.has(key):
+		data.erase(key)
+		flush()
+
+
 func stars(level: int) -> int:
 	var all: Dictionary = data.get("stars", {})
 	return int(all.get(str(level), 0))
@@ -92,3 +98,7 @@ func sound_on() -> bool:
 
 func haptics_on() -> bool:
 	return bool(data.get("haptics", true))
+
+
+func reduce_motion() -> bool:
+	return bool(data.get("reduce_motion", false))

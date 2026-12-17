@@ -12,6 +12,7 @@ var _overlay: Control
 var _screen: String = ""
 var _level: int = 0
 var _game: Control
+var _title_label: Label
 
 
 func app_title() -> String:
@@ -46,6 +47,61 @@ func title_extras(_box: VBoxContainer) -> void:
 
 func play_label() -> String:
 	return "Play"
+
+
+## Adds drawn art above the title.
+func title_art(_box: VBoxContainer) -> void:
+	pass
+
+
+## Adds buttons above the play button, for example Continue.
+func title_buttons(_box: VBoxContainer) -> void:
+	pass
+
+
+## Adds buttons under Settings on the title screen.
+func title_more_buttons(_box: VBoxContainer) -> void:
+	pass
+
+
+## Called by the play button. Override to confirm before starting.
+func on_play() -> void:
+	if level_count() > 0:
+		show_levels()
+	else:
+		start_game(0)
+
+
+func game_title(level: int) -> String:
+	return level_name(level) if level_count() > 0 else app_title()
+
+
+## Returns a Control placed at the right of the game top bar, or null.
+func top_bar_action() -> Control:
+	return null
+
+
+func settings_extras(_box: VBoxContainer) -> void:
+	pass
+
+
+func result_head(won: bool) -> String:
+	return "Well played!" if won else "Out of luck"
+
+
+## Adds the results body. Default: the finished text.
+func result_body(box: VBoxContainer, _won: bool, text: String) -> void:
+	if text != "":
+		box.add_child(Ui.label(text, Ui.FONT, Ui.TEXT))
+
+
+func again_label() -> String:
+	return "Play again" if level_count() == 0 else "Retry"
+
+
+func set_title(text: String) -> void:
+	if _title_label != null:
+		_title_label.text = text
 
 
 func _ready() -> void:
@@ -97,20 +153,24 @@ func show_title() -> void:
 	var box: VBoxContainer = Ui.vbox(Ui.GAP * 2)
 	box.alignment = BoxContainer.ALIGNMENT_CENTER
 	box.add_child(Ui.spacer())
+	title_art(box)
 	box.add_child(Ui.label(app_title(), Ui.FONT_HUGE, accent()))
 	box.add_child(Ui.label(tagline(), Ui.FONT, Ui.MUTED))
 	title_extras(box)
 	box.add_child(Ui.spacer())
-	var play: Button = Ui.button(play_label(), func() -> void:
-		if level_count() > 0:
-			show_levels()
-		else:
-			start_game(0))
+	title_buttons(box)
+	var play: Button = Ui.button(play_label(), on_play)
 	box.add_child(play)
+	title_more_buttons(box)
 	box.add_child(Ui.button("Settings", show_settings))
 	box.add_child(Ui.spacer())
 	_root.add_child(box)
-	play.grab_focus.call_deferred()
+	var first: Button = null
+	for c: Node in box.get_children():
+		if c is Button:
+			first = c
+			break
+	first.grab_focus.call_deferred()
 
 
 func show_levels() -> void:
@@ -162,8 +222,9 @@ func show_settings() -> void:
 	_set_screen("settings")
 	var box: VBoxContainer = Ui.vbox(Ui.GAP * 2)
 	box.add_child(_top_bar("Settings", show_title))
-	box.add_child(_toggle("Sound", "sound"))
-	box.add_child(_toggle("Vibration", "haptics"))
+	box.add_child(toggle("Sound", "sound"))
+	box.add_child(toggle("Vibration", "haptics"))
+	settings_extras(box)
 	box.add_child(Ui.spacer())
 	var version: String = str(ProjectSettings.get_setting("application/config/version", ""))
 	box.add_child(Ui.label("%s %s" % [app_title(), version], Ui.FONT_SMALL, Ui.MUTED))
@@ -174,12 +235,13 @@ func start_game(level: int) -> void:
 	_set_screen("game")
 	_level = level
 	var box: VBoxContainer = Ui.vbox()
-	var title: String = level_name(level) if level_count() > 0 else app_title()
-	box.add_child(_top_bar(title, _leave_game))
+	box.add_child(_top_bar(game_title(level), _leave_game, top_bar_action()))
 	_game = make_game(level)
 	_game.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_game.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_game.connect("finished", _on_finished)
+	if _game.has_signal("title_changed"):
+		_game.connect("title_changed", set_title)
 	box.add_child(_game)
 	_root.add_child(box)
 
@@ -197,14 +259,12 @@ func _on_finished(won: bool, stars: int, text: String) -> void:
 	Sfx.play("win" if won else "lose")
 	Sfx.buzz(60)
 	var box: VBoxContainer = Ui.vbox(Ui.GAP * 2)
-	var head: String = "Well played!" if won else "Out of luck"
-	box.add_child(Ui.label(head, Ui.FONT_BIG, Ui.GOOD if won else Ui.BAD))
+	box.add_child(Ui.label(result_head(won), Ui.FONT_BIG, Ui.GOOD if won else Ui.BAD))
 	if won and stars > 0:
 		var row: StarRow = Ui.stars(stars, 110.0)
 		row.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 		box.add_child(row)
-	if text != "":
-		box.add_child(Ui.label(text, Ui.FONT, Ui.TEXT))
+	result_body(box, won, text)
 	var has_next: bool = won and level_count() > 0 and _level + 1 < level_count()
 	var focus: Button = null
 	if has_next:
@@ -212,7 +272,7 @@ func _on_finished(won: bool, stars: int, text: String) -> void:
 			_close_overlay()
 			start_game(_level + 1))
 		box.add_child(focus)
-	var again: Button = Ui.button("Play again" if level_count() == 0 else "Retry", func() -> void:
+	var again: Button = Ui.button(again_label(), func() -> void:
 		_close_overlay()
 		start_game(_level))
 	box.add_child(again)
@@ -233,6 +293,15 @@ func _ask_quit() -> void:
 	stay.grab_focus.call_deferred()
 
 
+## Shows a centred sheet over the screen. Back or the shade closes it.
+func show_sheet(content: Control) -> Control:
+	return _show_overlay(content)
+
+
+func close_sheet() -> void:
+	_close_overlay()
+
+
 func _show_overlay(content: Control) -> Control:
 	_close_overlay()
 	var shade: ColorRect = ColorRect.new()
@@ -247,9 +316,10 @@ func _show_overlay(content: Control) -> Control:
 	shade.add_child(center)
 	add_child(shade)
 	_overlay = shade
-	panel.scale = Vector2(0.9, 0.9)
-	panel.pivot_offset = Vector2(410, 300)
-	create_tween().tween_property(panel, "scale", Vector2.ONE, 0.15)
+	if not Save.reduce_motion():
+		panel.scale = Vector2(0.9, 0.9)
+		panel.pivot_offset = Vector2(410, 300)
+		create_tween().tween_property(panel, "scale", Vector2.ONE, 0.15)
 	return shade
 
 
@@ -263,30 +333,43 @@ func _set_screen(name: String) -> void:
 	_close_overlay()
 	_screen = name
 	_game = null
+	_title_label = null
 	Ui.clear(_root)
 
 
-func _top_bar(title: String, on_back: Callable) -> HBoxContainer:
+func _top_bar(title: String, on_back: Callable, action: Control = null) -> HBoxContainer:
 	var bar: HBoxContainer = Ui.hbox()
-	var back: Button = Ui.button("Back", on_back, 220)
-	bar.add_child(back)
-	var l: Label = Ui.label(title, Ui.FONT_BIG, Ui.TEXT)
+	bar.add_child(IconButton.make("back", "Back", on_back))
+	var l: Label = Ui.label(title, Ui.FONT_BIG - 8, Ui.TEXT)
 	l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	l.autowrap_mode = TextServer.AUTOWRAP_OFF
+	l.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	bar.add_child(l)
-	var pad: Control = Control.new()
-	pad.custom_minimum_size = Vector2(220, 0)
-	bar.add_child(pad)
+	_title_label = l
+	if action != null:
+		bar.add_child(action)
+	else:
+		var pad: Control = Control.new()
+		pad.custom_minimum_size = Vector2(Ui.BUTTON_H, 0)
+		bar.add_child(pad)
 	return bar
 
 
-func _toggle(text: String, key: String) -> Button:
+func toggle(text: String, key: String, fallback: bool = true) -> Button:
 	var b: Button = Button.new()
 	b.custom_minimum_size = Vector2(0, Ui.BUTTON_H)
+	b.toggle_mode = true
+	b.add_theme_stylebox_override("normal", Ui.box(Ui.PANEL_HI))
+	b.add_theme_stylebox_override("hover", Ui.box(Ui.PANEL_HI.lightened(0.08)))
+	for colour: String in ["font_color", "font_hover_color", "font_focus_color"]:
+		b.add_theme_color_override(colour, Ui.TEXT)
 	var refresh: Callable = func() -> void:
-		b.text = "%s: %s" % [text, "On" if bool(Save.get_value(key, true)) else "Off"]
+		var on: bool = bool(Save.get_value(key, fallback))
+		b.text = "%s: %s" % [text, "On" if on else "Off"]
+		b.set_pressed_no_signal(on)
 	refresh.call()
 	b.pressed.connect(func() -> void:
-		Save.set_value(key, not bool(Save.get_value(key, true)))
+		Save.set_value(key, not bool(Save.get_value(key, fallback)))
 		refresh.call()
 		Sfx.play("tap"))
 	return b
