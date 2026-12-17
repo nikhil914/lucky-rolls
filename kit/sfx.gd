@@ -3,7 +3,7 @@ extends Node
 
 const MIX_RATE: int = 22050
 const VOLUME_DB: float = -10.0
-const PLAYERS: int = 6
+const PLAYERS: int = 8
 ## name: [start Hz, end Hz, seconds]
 const TONES: Dictionary = {
 	"tap": [720.0, 640.0, 0.05],
@@ -12,6 +12,11 @@ const TONES: Dictionary = {
 	"win": [440.0, 1320.0, 0.45],
 	"lose": [330.0, 110.0, 0.5],
 	"coin": [990.0, 1480.0, 0.08],
+	"hold": [620.0, 930.0, 0.06],
+	"release": [760.0, 480.0, 0.06],
+	"tick": [1500.0, 1250.0, 0.03],
+	"step": [523.25, 523.25, 0.11],
+	"bonk": [190.0, 120.0, 0.16],
 }
 const HAPTIC_MS: int = 25
 
@@ -31,13 +36,20 @@ func _ready() -> void:
 		_players.append(p)
 
 
-func play(name: String) -> void:
+func play(name: String, pitch: float = 1.0) -> void:
 	if not Save.sound_on() or not _streams.has(name):
 		return
 	var p: AudioStreamPlayer = _players[_next]
 	_next = (_next + 1) % _players.size()
 	p.stream = _streams[name]
+	p.pitch_scale = clampf(pitch, 0.25, 4.0)
 	p.play()
+
+
+## Three steps at once: root, major third, fifth.
+func chord(root: float = 1.0) -> void:
+	for ratio: float in [1.0, 1.25, 1.5]:
+		play("step", root * ratio)
 
 
 func buzz(ms: int = HAPTIC_MS) -> void:

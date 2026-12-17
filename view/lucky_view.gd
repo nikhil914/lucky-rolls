@@ -1,218 +1,780 @@
 class_name LuckyView
 extends VBoxContainer
-## Roll, hold, score and shop screens around a RunState.
+## The table: HUD, charm slots, felt with dice, readout and actions; the charm shop between tables.
 
 signal finished(won: bool, stars: int, text: String)
+signal title_changed(text: String)
+signal help_requested
 
-const DIE_SIZE: float = 190.0
+const TIP_DONE: int = 3
 
 var run: RunState
-var accent: Color = Color.WHITE
-var _table: Label
-var _score: Label
-var _bar: ProgressBar
-var _stats: Label
-var _charms: HFlowContainer
+var accent: Color = Look.MULT
+var daily_key: String = ""
+## Filled when the run ends: won, table, tables, best_hand, charms, seed, new_best, daily.
+var result: Dictionary = {}
+
+var _track: TableTrack
+var _score_l: Label
+var _target_l: Label
+var _meter: ScoreMeter
+var _hands: Pips
+var _rerolls_l: Label
+var _coins_l: Label
+var _charm_row: HBoxContainer
+var _tiles: Array[CharmTile] = []
 var _stage: VBoxContainer
 var _dice: Array[DieView] = []
-var _preview: Label
-var _note: Label
+var _coach: PanelContainer
+var _coach_l: Label
+var _banner: VBoxContainer
+var _last_l: Label
+var _readout: Button
+var _counter_row: HBoxContainer
+var _hand_l: Label
+var _chips_l: Label
+var _mult_l: Label
+var _total_l: Label
+var _status_l: Label
 var _reroll: Button
 var _play: Button
+var _busy: bool = false
+var _tween: Tween
+var _landing: int = 0
+var _anim_chips: int = 0
+var _anim_mult: float = 0.0
+var _sell_pick: int = -1
+var _shop_note: String = ""
+var _earned: int = 0
 
 
-func setup(def: RunDef, seed: int, accent_colour: Color) -> void:
-	run = RunState.new(def, seed)
+func setup(r: RunState, accent_colour: Color, daily: String = "") -> void:
+	run = r
 	accent = accent_colour
+	daily_key = daily
 
 
 func _ready() -> void:
-	add_theme_constant_override("separation", Ui.GAP)
-	var top: HBoxContainer = Ui.hbox()
-	_table = Ui.label("", Ui.FONT, Ui.TEXT, HORIZONTAL_ALIGNMENT_LEFT)
-	_table.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_score = Ui.label("", Ui.FONT, Ui.GOLD, HORIZONTAL_ALIGNMENT_RIGHT)
-	_score.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	top.add_child(_table)
-	top.add_child(_score)
-	add_child(top)
-	_bar = ProgressBar.new()
-	_bar.show_percentage = false
-	_bar.custom_minimum_size = Vector2(0, 28)
-	_bar.add_theme_stylebox_override("background", Ui.box(Ui.PANEL, 14))
-	_bar.add_theme_stylebox_override("fill", Ui.box(accent, 14))
-	add_child(_bar)
-	_stats = Ui.label("", Ui.FONT_SMALL, Ui.MUTED)
-	add_child(_stats)
-	_charms = HFlowContainer.new()
-	_charms.add_theme_constant_override("h_separation", 12)
-	_charms.add_theme_constant_override("v_separation", 12)
-	add_child(_charms)
-	_stage = Ui.vbox(Ui.GAP * 2)
+	add_theme_constant_override("separation", 18)
+	_track = TableTrack.new()
+	_track.accent = accent
+	add_child(_track)
+	var score_row: HBoxContainer = Ui.hbox()
+	_score_l = Ui.label("", Look.BODY, Ui.TEXT, HORIZONTAL_ALIGNMENT_LEFT)
+	_score_l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_target_l = Ui.label("", Look.BODY, Look.CHIPS, HORIZONTAL_ALIGNMENT_RIGHT)
+	_target_l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	score_row.add_child(_score_l)
+	score_row.add_child(_target_l)
+	add_child(score_row)
+	_meter = ScoreMeter.new()
+	add_child(_meter)
+	_counter_row = _counters()
+	add_child(_counter_row)
+	_charm_row = Ui.hbox(14)
+	add_child(_charm_row)
+	_stage = Ui.vbox(Ui.GAP)
 	_stage.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	add_child(_stage)
-	_show_roll(false)
-
-
-func _refresh_head() -> void:
-	_table.text = "Table %d/%d" % [mini(run.table + 1, run.def.targets.size()), run.def.targets.size()]
-	_score.text = "%d / %d" % [run.table_score, run.target()]
-	_bar.max_value = run.target()
-	_bar.value = mini(run.table_score, run.target())
 	if run.phase == RunState.Phase.SHOP:
-		_table.text = "Table %d cleared" % run.table
-		_score.text = "Next: %d" % run.target()
-		_bar.value = 0
-	_stats.text = "Hands %d   Rerolls %d   Coins %d" % [run.hands_left, run.rerolls_left, run.coins]
-	Ui.clear(_charms)
-	for c: CharmDef in run.charms:
-		var p: PanelContainer = Ui.panel(Ui.PANEL_HI)
-		var l: Label = Ui.label("%s: %s" % [c.title, c.text], Ui.FONT_SMALL - 8, Ui.TEXT)
-		l.autowrap_mode = TextServer.AUTOWRAP_OFF
-		p.add_child(l)
-		_charms.add_child(p)
+		_show_shop()
+	else:
+		_show_roll(false)
 
+
+func _counters() -> HBoxContainer:
+	var row: HBoxContainer = Ui.hbox(12)
+	_hands = Pips.new()
+	_hands.total = run.def.hands_per_table
+	_hands.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(_hands)
+	row.add_child(_tag(Str.HANDS, Look.CAPTION, Ui.MUTED))
+	row.add_child(Ui.spacer())
+	row.add_child(GlyphView.make("loop", Look.REROLL))
+	_rerolls_l = _tag("", Look.LABEL, Ui.TEXT)
+	row.add_child(_rerolls_l)
+	row.add_child(_tag(Str.REROLLS, Look.CAPTION, Ui.MUTED))
+	row.add_child(Ui.spacer())
+	row.add_child(GlyphView.make("coin", Look.CHIPS))
+	_coins_l = _tag("", Look.LABEL, Ui.TEXT)
+	row.add_child(_coins_l)
+	row.add_child(_tag(Str.COINS, Look.CAPTION, Ui.MUTED))
+	return row
+
+
+## A one-line label that never wraps, for numbers and short tags.
+static func _tag(text: String, size: int, color: Color) -> Label:
+	var l: Label = Ui.label(text, size, color)
+	l.autowrap_mode = TextServer.AUTOWRAP_OFF
+	return l
+
+
+# --- head ---------------------------------------------------------------
+
+func _refresh_head(animate_meter: bool = false) -> void:
+	var n: int = run.def.targets.size()
+	_track.total = n
+	_track.playing = run.phase == RunState.Phase.ROLL
+	_track.cleared = run.table
+	_meter.target = run.target()
+	if run.phase == RunState.Phase.SHOP:
+		_score_l.text = Str.TABLE_CLEARED
+		_target_l.text = Str.NEXT_TARGET % run.target()
+		_meter.set_value(0, false)
+		title_changed.emit(Str.SHOP_TITLE)
+	else:
+		_score_l.text = Str.SCORE % run.table_score
+		_target_l.text = Str.TARGET % run.target()
+		_meter.set_value(run.table_score, animate_meter)
+		var t: int = mini(run.table + 1, n)
+		title_changed.emit((Str.DAILY_TABLE_OF if daily_key != "" else Str.TABLE_OF) % [t, n])
+	_hands.total = run.def.hands_per_table
+	_hands.filled = run.hands_left
+	_hands.accessibility_name = "%d %s" % [run.hands_left, Str.HANDS]
+	_rerolls_l.text = str(run.rerolls_left)
+	_coins_l.text = str(run.coins)
+
+
+func _refresh_charms() -> void:
+	Ui.clear(_charm_row)
+	_tiles.clear()
+	for i: int in run.def.max_charms:
+		var c: CharmDef = run.charms[i] if i < run.charms.size() else null
+		var tile: CharmTile = CharmTile.make(c)
+		if c != null:
+			tile.pressed.connect(func() -> void:
+				Sfx.play("tap")
+				_flash_status("%s: %s" % [c.title, c.text]))
+		_charm_row.add_child(tile)
+		_tiles.append(tile)
+
+
+# --- roll ---------------------------------------------------------------
 
 func _show_roll(after_score: bool) -> void:
 	Ui.clear(_stage)
 	_dice.clear()
-	_stage.add_child(Ui.spacer())
-	var row: HBoxContainer = Ui.hbox(8)
+	_charm_row.visible = true
+	_counter_row.visible = true
+	_refresh_charms()
+	var felt: PanelContainer = PanelContainer.new()
+	var felt_box: StyleBoxFlat = Ui.box(Look.FELT, 44)
+	felt_box.border_color = Look.FELT_EDGE
+	felt_box.set_border_width_all(10)
+	felt.add_theme_stylebox_override("panel", felt_box)
+	felt.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	var inside: VBoxContainer = Ui.vbox(12)
+	inside.alignment = BoxContainer.ALIGNMENT_CENTER
+	_coach = PanelContainer.new()
+	var bubble: StyleBoxFlat = Ui.box(Look.IVORY, 28)
+	bubble.content_margin_top = 10
+	bubble.content_margin_bottom = 10
+	bubble.content_margin_left = 28
+	bubble.content_margin_right = 14
+	_coach.add_theme_stylebox_override("panel", bubble)
+	_coach.size_flags_horizontal = Control.SIZE_FILL
+	var coach_row: HBoxContainer = Ui.hbox(16)
+	_coach_l = Ui.label("", Look.CAPTION + 2, Ui.BG)
+	_coach_l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	coach_row.add_child(_coach_l)
+	var got_it: Button = Button.new()
+	got_it.text = Str.TIP_CLOSE
+	got_it.add_theme_font_size_override("font_size", Look.CAPTION)
+	got_it.custom_minimum_size = Vector2(0, 96)
+	got_it.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	got_it.pressed.connect(func() -> void:
+		Sfx.play("tap")
+		Save.set_value("tip_step", TIP_DONE)
+		_update_coach())
+	coach_row.add_child(got_it)
+	_coach.add_child(coach_row)
+	inside.add_child(_coach)
+	var row: HBoxContainer = Ui.hbox(4)
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
 	for i: int in RunState.DICE:
 		var d: DieView = DieView.new()
 		d.index = i
 		d.accent = accent
-		d.custom_minimum_size = Vector2(DIE_SIZE, DIE_SIZE * 1.25)
+		d.custom_minimum_size = Vector2(Look.DIE_SIZE, Look.DIE_SIZE * 1.3)
 		d.tapped.connect(_on_die)
+		d.landed.connect(_on_landed)
 		row.add_child(d)
 		_dice.append(d)
-	_stage.add_child(row)
-	_stage.add_child(Ui.label("Tap dice to hold them, then reroll the rest.", Ui.FONT_SMALL, Ui.MUTED))
-	_preview = Ui.label("", Ui.FONT_BIG, Ui.TEXT)
-	_stage.add_child(_preview)
-	_note = Ui.label("", Ui.FONT_SMALL, Ui.GOOD)
-	_stage.add_child(_note)
-	_stage.add_child(Ui.spacer())
+	inside.add_child(row)
+	_last_l = Ui.label("", Look.CAPTION, Ui.MUTED)
+	inside.add_child(_last_l)
+	felt.add_child(Ui.margin(inside, 24))
+	_banner = Ui.vbox(8)
+	_banner.alignment = BoxContainer.ALIGNMENT_CENTER
+	_banner.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_banner.visible = false
+	felt.add_child(_banner)
+	_stage.add_child(felt)
+	_stage.add_child(_make_readout())
 	var buttons: HBoxContainer = Ui.hbox()
 	_reroll = Ui.button("", _on_reroll)
 	_reroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_play = Ui.button("Score hand", _on_play)
+	_reroll.add_theme_stylebox_override("normal", Ui.box(Ui.PANEL_HI))
+	_reroll.add_theme_stylebox_override("hover", Ui.box(Ui.PANEL_HI.lightened(0.08)))
+	for key: String in ["font_color", "font_hover_color", "font_focus_color", "font_pressed_color"]:
+		_reroll.add_theme_color_override(key, Ui.TEXT)
+	_play = Ui.button(Str.SCORE_BTN, _on_play)
 	_play.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	buttons.add_child(_reroll)
 	buttons.add_child(_play)
 	_stage.add_child(buttons)
 	if after_score and not run.last.is_empty():
-		_note.text = "Last hand: %s for %d" % [run.last["title"], run.last["total"]]
-	_refresh_roll(true)
-
-
-func _refresh_roll(rolled: bool) -> void:
+		_last_l.text = Str.LAST_RESULT % [run.last["title"], run.last["total"]]
 	_refresh_head()
+	_show_dice(true, true)
+	_update_coach()
+
+
+func _make_readout() -> Button:
+	_readout = Button.new()
+	_readout.flat = true
+	for state: String in ["normal", "hover", "pressed", "hover_pressed", "disabled"]:
+		_readout.add_theme_stylebox_override(state, StyleBoxEmpty.new())
+	var focus: StyleBoxFlat = Ui.box(Color(0, 0, 0, 0))
+	focus.border_color = Ui.TEXT
+	focus.set_border_width_all(4)
+	_readout.add_theme_stylebox_override("focus", focus)
+	_readout.custom_minimum_size = Vector2(0, 250)
+	_readout.accessibility_live = DisplayServer.LIVE_POLITE
+	_readout.pressed.connect(func() -> void: help_requested.emit())
+	var box: VBoxContainer = Ui.vbox(4)
+	box.set_anchors_preset(Control.PRESET_FULL_RECT)
+	box.alignment = BoxContainer.ALIGNMENT_CENTER
+	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hand_l = Ui.label("", Look.TITLE, Ui.TEXT)
+	box.add_child(_hand_l)
+	var formula: HBoxContainer = Ui.hbox(14)
+	formula.alignment = BoxContainer.ALIGNMENT_CENTER
+	_chips_l = _tag("", Look.HEADING, Look.CHIPS)
+	_mult_l = _tag("", Look.HEADING, Look.MULT)
+	_total_l = _tag("", Look.HEADING, Ui.TEXT)
+	formula.add_child(_chips_l)
+	formula.add_child(_tag("×", Look.HEADING, Ui.MUTED))
+	formula.add_child(_mult_l)
+	formula.add_child(_tag("=", Look.HEADING, Ui.MUTED))
+	formula.add_child(_total_l)
+	box.add_child(formula)
+	_status_l = Ui.label("", Look.CAPTION + 4, Ui.MUTED)
+	box.add_child(_status_l)
+	for c: Node in box.get_children():
+		(c as Control).mouse_filter = Control.MOUSE_FILTER_IGNORE
+	for c: Node in formula.get_children():
+		(c as Control).mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_readout.add_child(box)
+	return _readout
+
+
+## Shows the run's dice. tumble_free rolls every die that is not held.
+func _show_dice(tumble_free: bool, stagger: bool) -> void:
 	var p: Dictionary = run.preview()
-	var dice: Array[int] = p["dice"]
+	var scoring: Array[int] = p["dice"]
+	_landing = 0
+	var k: int = 0
 	for i: int in _dice.size():
-		_dice[i].show_face(run.faces[i], run.held[i], dice.has(i), rolled and not run.held[i])
-	_preview.text = "%s  %d x %s = %d" % [p["title"], p["chips"], _num(float(p["mult"])), p["total"]]
-	_reroll.text = "Reroll (%d)" % run.rerolls_left
-	_reroll.disabled = run.rerolls_left <= 0 or run.held_count() == RunState.DICE
+		var roll: bool = tumble_free and not run.held[i]
+		_dice[i].show_face(run.faces[i], run.held[i], scoring.has(i), roll, 0.04 * k if stagger else 0.0)
+		if _dice[i].is_tumbling():
+			_landing += 1
+			k += 1
+	if _landing == 0:
+		_update_readout()
+	else:
+		_hide_readout()
+	_refresh_buttons()
 
 
-func _num(x: float) -> String:
-	return str(int(x)) if is_equal_approx(x, floorf(x)) else "%.2f" % x
+func _on_landed(_i: int) -> void:
+	Sfx.play("tick", randf_range(0.9, 1.15))
+	_landing -= 1
+	if _landing <= 0:
+		_landing = 0
+		_update_readout()
+		_refresh_buttons()
+
+
+func _hide_readout() -> void:
+	_hand_l.text = "…"
+	_chips_l.text = ""
+	_mult_l.text = ""
+	_total_l.text = ""
+
+
+func _update_readout() -> void:
+	if _hand_l == null:
+		return
+	var p: Dictionary = run.preview()
+	_hand_l.text = str(p["title"])
+	_chips_l.text = str(p["chips"])
+	_mult_l.text = Str.num(float(p["mult"]))
+	_total_l.text = str(p["total"])
+	var remaining: int = maxi(0, run.target() - run.table_score)
+	var total: int = int(p["total"])
+	if total >= remaining:
+		_set_status(Str.CLEARS, Ui.GOOD)
+	elif run.held_count() == RunState.DICE and run.rerolls_left > 0:
+		_set_status(Str.ALL_HELD, Ui.MUTED)
+	elif run.hands_left == 1:
+		_set_status(Str.LAST_HAND % remaining, Look.XMULT)
+	else:
+		_set_status(Str.MORE_TO_CLEAR % remaining, Ui.MUTED)
+	_readout.accessibility_name = "%s, %d × %s = %d. %s" % [p["title"], p["chips"], Str.num(float(p["mult"])), total, _status_l.text]
+	var scoring: Array[int] = p["dice"]
+	for i: int in _dice.size():
+		if not _dice[i].is_tumbling():
+			_dice[i].show_face(run.faces[i], run.held[i], scoring.has(i))
+
+
+func _set_status(text: String, color: Color) -> void:
+	_status_l.text = text
+	_status_l.add_theme_color_override("font_color", color)
+
+
+func _flash_status(text: String) -> void:
+	if _status_l == null or not is_instance_valid(_status_l):
+		return
+	_set_status(text, Ui.TEXT)
+	var label: Label = _status_l
+	get_tree().create_timer(2.5).timeout.connect(func() -> void:
+		if is_instance_valid(label) and label.text == text and not _busy:
+			_update_readout())
+
+
+func _refresh_buttons() -> void:
+	if _reroll == null:
+		return
+	_reroll.text = Str.REROLL_BTN % run.rerolls_left
+	_reroll.disabled = _busy or _landing > 0 or not _can_reroll()
+	_play.disabled = _busy or _landing > 0
+	for d: DieView in _dice:
+		d.disabled = _busy
+
+
+func _can_reroll() -> bool:
+	return run.phase == RunState.Phase.ROLL and run.rerolls_left > 0 and run.held_count() < RunState.DICE
 
 
 func _on_die(i: int) -> void:
+	if _busy or run.phase != RunState.Phase.ROLL:
+		return
 	run.toggle_hold(i)
-	Sfx.play("tap")
-	_refresh_roll(false)
+	Sfx.play("hold" if run.held[i] else "release")
+	Sfx.buzz(10)
+	_advance_tip(0)
+	_save()
+	_update_readout()
+	_refresh_buttons()
 
 
 func _on_reroll() -> void:
-	if run.reroll():
-		Sfx.buzz()
-		_refresh_roll(true)
+	if _busy or _landing > 0:
+		return
+	if not _can_reroll():
+		_reject(_reroll)
+		return
+	run.reroll()
+	Sfx.buzz(20)
+	_advance_tip(1)
+	_save()
+	_refresh_head()
+	_show_dice(true, true)
 
+
+func _reject(target: Control) -> void:
+	Sfx.play("bonk")
+	Sfx.buzz(30)
+	if target == null or Look.reduce_motion():
+		return
+	var x: float = target.position.x
+	var t: Tween = create_tween()
+	for k: int in 3:
+		t.tween_property(target, "position:x", x + 12.0, 0.03)
+		t.tween_property(target, "position:x", x - 12.0, 0.03)
+	t.tween_property(target, "position:x", x, 0.03)
+
+
+# --- scoring --------------------------------------------------------------
 
 func _on_play() -> void:
-	var res: Dictionary = run.play_hand()
-	Sfx.play("good" if int(res.get("total", 0)) > 0 else "tap")
+	if _busy or _landing > 0 or run.phase != RunState.Phase.ROLL:
+		return
+	var faces: Array[int] = run.faces.duplicate()
+	var steps: Dictionary = Breakdown.steps(faces, run.def, run.charms, {"hand_index": run.hand_index, "held": run.held_count()})
+	var score_before: int = run.table_score
+	var target: int = run.target()
+	var coins_before: int = run.coins
+	run.play_hand()
+	_earned = run.coins - coins_before
+	_advance_tip(2)
+	if run.phase == RunState.Phase.WON or run.phase == RunState.Phase.OVER:
+		Save.clear_value("run")
+	else:
+		_save()
+	_busy = true
+	_refresh_buttons()
+	_animate_score(steps, score_before, target)
+
+
+func _animate_score(steps: Dictionary, score_before: int, target: int) -> void:
+	var quiet: bool = Look.reduce_motion()
+	_anim_chips = int(steps["base_chips"])
+	_anim_mult = float(steps["base_mult"])
+	_hand_l.text = str(steps["title"])
+	_total_l.text = "…"
+	_show_anim_numbers()
+	for i: int in _dice.size():
+		var is_scoring: bool = (steps["dice"] as Array).any(func(d: Dictionary) -> bool: return int(d["index"]) == i)
+		_dice[i].show_face(_dice[i].face, false, is_scoring)
+	if not quiet:
+		Sfx.play("step", Look.step_pitch(0))
+	_tween = create_tween()
+	var k: int = 1
+	for d: Dictionary in steps["dice"]:
+		var pitch: float = Look.step_pitch(k)
+		_tween.tween_interval(Look.dur(0.11))
+		_tween.tween_callback(func() -> void:
+			_anim_chips += int(d["chips"])
+			_dice[int(d["index"])].bump("+%d" % int(d["chips"]))
+			_show_anim_numbers()
+			if not quiet:
+				Sfx.play("step", pitch)
+			Sfx.buzz(8))
+		k += 1
+	for c: Dictionary in steps["charms"]:
+		var pitch: float = Look.step_pitch(k)
+		_tween.tween_interval(Look.dur(0.16))
+		_tween.tween_callback(func() -> void:
+			var idx: int = int(c["index"])
+			if idx < _tiles.size():
+				_tiles[idx].pulse()
+			_anim_chips = int(c["chips"])
+			_anim_mult = float(c["mult"])
+			_show_anim_numbers()
+			if not quiet:
+				Sfx.play("step", pitch)
+			Sfx.buzz(8))
+		k += 1
+	var chord_root: float = Look.step_pitch(mini(k, 5)) * 0.5
+	_tween.tween_interval(Look.dur(0.12))
+	_tween.tween_callback(func() -> void:
+		_anim_chips = int(steps["chips"])
+		_anim_mult = float(steps["mult"])
+		_show_anim_numbers()
+		_total_l.text = str(steps["total"])
+		Sfx.chord(chord_root)
+		Sfx.buzz(40)
+		_score_l.text = Str.SCORE % (score_before + int(steps["total"]))
+		_meter.set_value(mini(score_before + int(steps["total"]), target), true)
+		_readout.accessibility_name = "%s, %d" % [steps["title"], steps["total"]])
+	_tween.tween_interval(Look.dur(0.5))
+	_tween.tween_callback(_after_score)
+
+
+func _show_anim_numbers() -> void:
+	_chips_l.text = str(_anim_chips)
+	_mult_l.text = Str.num(_anim_mult)
+
+
+func _after_score() -> void:
+	_tween = null
 	match run.phase:
 		RunState.Phase.ROLL:
+			_busy = false
 			_show_roll(true)
 		RunState.Phase.SHOP:
-			Sfx.play("coin")
-			_show_shop(res)
+			_show_cleared_banner()
 		_:
+			_busy = false
 			_finish()
+
+
+func _show_cleared_banner() -> void:
+	Sfx.play("coin")
+	Sfx.buzz(60)
+	_track.cleared = run.table
+	Ui.clear(_banner)
+	var plate: PanelContainer = Ui.panel(Look.FELT_EDGE)
+	plate.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	plate.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var col: VBoxContainer = Ui.vbox(4)
+	col.add_child(Ui.label(Str.TABLE_CLEARED, Look.TITLE, Ui.GOOD))
+	col.add_child(Ui.label(Str.COINS_EARNED % _earned, Look.HEADING, Look.CHIPS))
+	plate.add_child(Ui.margin(col, 24))
+	_banner.add_child(plate)
+	_banner.visible = true
+	_tween = create_tween()
+	if not Look.reduce_motion():
+		plate.pivot_offset = Vector2(300, 100)
+		plate.scale = Vector2(0.7, 0.7)
+		_tween.tween_property(plate, "scale", Vector2.ONE, Look.BASE).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	_tween.tween_interval(Look.dur(0.9))
+	_tween.tween_callback(func() -> void:
+		_tween = null
+		_busy = false
+		_show_shop())
+
+
+func _input(event: InputEvent) -> void:
+	if not _busy or _tween == null:
+		return
+	var press: bool = false
+	if event is InputEventMouseButton:
+		press = (event as InputEventMouseButton).pressed
+	elif event is InputEventScreenTouch:
+		press = (event as InputEventScreenTouch).pressed
+	elif event is InputEventKey:
+		press = (event as InputEventKey).pressed and not (event as InputEventKey).echo
+	if press:
+		get_viewport().set_input_as_handled()
+		# A step may start the next tween, so keep skipping until nothing is left.
+		for guard: int in 4:
+			if _tween == null or not _tween.is_valid():
+				break
+			_tween.custom_step(30.0)
+
+
+func _unhandled_key_input(event: InputEvent) -> void:
+	var key: InputEventKey = event as InputEventKey
+	if key == null or not key.pressed or key.echo or _busy:
+		return
+	if key.keycode == KEY_H or key.keycode == KEY_QUESTION:
+		help_requested.emit()
+	elif run.phase == RunState.Phase.ROLL and not _dice.is_empty() and key.keycode >= KEY_1 and key.keycode <= KEY_5:
+		_on_die(key.keycode - KEY_1)
+	elif run.phase == RunState.Phase.ROLL and not _dice.is_empty() and key.keycode == KEY_R:
+		_on_reroll()
+	elif run.phase == RunState.Phase.ROLL and not _dice.is_empty() and key.keycode == KEY_S:
+		_on_play()
+	else:
+		return
+	get_viewport().set_input_as_handled()
+
+
+# --- coach ---------------------------------------------------------------
+
+func _update_coach() -> void:
+	if _coach == null:
+		return
+	var step: int = int(Save.get_value("tip_step", 0))
+	_coach.visible = step < TIP_DONE and run.phase == RunState.Phase.ROLL
+	match step:
+		0:
+			_coach_l.text = Str.TIP_HOLD
+		1:
+			_coach_l.text = Str.TIP_REROLL
+		2:
+			_coach_l.text = Str.TIP_SCORE % run.def.hands_per_table
+	if _coach.visible and not Look.reduce_motion():
+		var target: Control = _reroll if step == 1 else (_play if step == 2 else null)
+		if target != null:
+			var t: Tween = create_tween()
+			t.tween_property(target, "modulate", Color(1.3, 1.3, 1.3), Look.BASE)
+			t.tween_property(target, "modulate", Color.WHITE, Look.BASE)
+
+
+## Moves the coach past step `from` once the player has done it.
+func _advance_tip(from: int) -> void:
+	var step: int = int(Save.get_value("tip_step", 0))
+	if step >= TIP_DONE:
+		return
+	if step <= from:
+		Save.set_value("tip_step", from + 1)
+		_update_coach()
+
+
+# --- shop ---------------------------------------------------------------
+
+func _show_shop() -> void:
+	Ui.clear(_stage)
+	_dice.clear()
+	_reroll = null
+	_play = null
+	_hand_l = null
+	_status_l = null
+	_coach = null
+	_charm_row.visible = false
+	_counter_row.visible = false
+	_refresh_head()
+	var header: HBoxContainer = Ui.hbox()
+	var earned: Label = _tag(Str.COINS_EARNED % _earned if _earned > 0 else Str.SHOP_TITLE, Look.LABEL, Look.CHIPS if _earned > 0 else Ui.MUTED)
+	earned.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	earned.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	header.add_child(earned)
+	var wallet: PanelContainer = Ui.panel(Ui.PANEL_HI)
+	var wallet_row: HBoxContainer = Ui.hbox(12)
+	wallet_row.add_child(GlyphView.make("coin", Look.CHIPS, 52.0))
+	wallet_row.add_child(_tag(str(run.coins), Look.HEADING, Ui.TEXT))
+	wallet.add_child(wallet_row)
+	wallet.accessibility_name = "%d %s" % [run.coins, Str.COINS]
+	wallet.focus_mode = Control.FOCUS_NONE
+	wallet.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	header.add_child(wallet)
+	_stage.add_child(header)
+	var scroll: ScrollContainer = ScrollContainer.new()
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	var list: VBoxContainer = Ui.vbox(18)
+	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	list.add_child(_section(Str.FOR_SALE))
+	var first_buy: Button = null
+	for i: int in run.offers.size():
+		var b: Button = _offer_card(list, i)
+		if first_buy == null and not b.disabled:
+			first_buy = b
+	list.add_child(_section(Str.YOUR_CHARMS % [run.charms.size(), run.def.max_charms]))
+	list.add_child(_owned_row())
+	if _sell_pick >= 0 and _sell_pick < run.charms.size():
+		var c: CharmDef = run.charms[_sell_pick]
+		var sell: Button = Ui.button(Str.SELL % [c.title, c.price / 2], func() -> void:
+			run.sell(_sell_pick)
+			_sell_pick = -1
+			Sfx.play("coin")
+			_save()
+			_show_shop())
+		list.add_child(sell)
+	elif not run.charms.is_empty():
+		list.add_child(Ui.label(Str.TAP_TO_SELL, Look.CAPTION, Ui.MUTED))
+	list.add_child(_section(Str.EXTRAS))
+	var extras: HBoxContainer = Ui.hbox()
+	var reroll: Button = Ui.button(Str.NEW_CHARMS % run.def.shop_reroll_price, func() -> void:
+		if run.reroll_shop():
+			Sfx.play("coin")
+			_shop_note = ""
+			_save()
+		else:
+			Sfx.play("bonk")
+		_show_shop())
+	reroll.disabled = run.coins < run.def.shop_reroll_price
+	reroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var star: Button = Ui.button(Str.STAR_FACE % run.def.star_face_price, func() -> void:
+		var d: int = run.buy_star_face()
+		if d >= 0:
+			Sfx.play("coin")
+			_shop_note = Str.STAR_ADDED % (d + 1)
+			_save()
+		else:
+			Sfx.play("bonk")
+		_show_shop())
+	star.disabled = run.coins < run.def.star_face_price
+	star.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	extras.add_child(reroll)
+	extras.add_child(star)
+	list.add_child(extras)
+	var star_row: HBoxContainer = Ui.hbox(16)
+	star_row.add_child(MiniDice.make([Scorer.STAR], 64.0))
+	var star_text: Label = Ui.label(Str.STAR_FACE_TEXT % run.def.star_pips, Look.CAPTION, Ui.MUTED, HORIZONTAL_ALIGNMENT_LEFT)
+	star_text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	star_row.add_child(star_text)
+	list.add_child(star_row)
+	if _shop_note != "":
+		list.add_child(Ui.label(_shop_note, Look.LABEL, Ui.GOOD))
+	scroll.add_child(list)
+	_stage.add_child(scroll)
+	var next: Button = Ui.button(Str.NEXT_TABLE % run.target(), func() -> void:
+		run.leave_shop()
+		_shop_note = ""
+		_sell_pick = -1
+		_save()
+		_show_roll(false))
+	_stage.add_child(next)
+	(first_buy if first_buy != null else next).grab_focus.call_deferred()
+
+
+func _section(text: String) -> Label:
+	return Ui.label(text, Look.LABEL, Ui.MUTED, HORIZONTAL_ALIGNMENT_LEFT)
+
+
+func _offer_card(list: VBoxContainer, i: int) -> Button:
+	var c: CharmDef = run.offers[i]
+	var p: PanelContainer = Ui.panel()
+	var row: HBoxContainer = Ui.hbox()
+	var tile: CharmTile = CharmTile.make(c, 150.0)
+	tile.compact = true
+	tile.custom_minimum_size = Vector2(150, 150)
+	tile.size_flags_horizontal = Control.SIZE_FILL
+	tile.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_child(tile)
+	var text: VBoxContainer = Ui.vbox(4)
+	text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	text.alignment = BoxContainer.ALIGNMENT_CENTER
+	text.add_child(Ui.label(c.title, Look.BODY, Ui.TEXT, HORIZONTAL_ALIGNMENT_LEFT))
+	text.add_child(Ui.label(c.text, Look.CAPTION, Ui.MUTED, HORIZONTAL_ALIGNMENT_LEFT))
+	row.add_child(text)
+	var full: bool = run.charms.size() >= run.def.max_charms
+	var label: String = Str.BUY % c.price
+	if full:
+		label = Str.SLOTS_FULL
+	elif run.coins < c.price:
+		label = Str.NEED % c.price
+	var idx: int = i
+	var b: Button = Ui.button(label, func() -> void:
+		if run.buy(idx):
+			Sfx.play("coin")
+			Sfx.buzz(20)
+			_shop_note = ""
+			_save()
+		else:
+			Sfx.play("bonk")
+		_show_shop(), 250)
+	b.disabled = full or run.coins < c.price
+	b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	b.accessibility_name = "%s, %s. %s" % [c.title, c.text, label]
+	row.add_child(b)
+	p.add_child(row)
+	list.add_child(p)
+	return b
+
+
+func _owned_row() -> HBoxContainer:
+	var row: HBoxContainer = Ui.hbox(14)
+	for i: int in run.def.max_charms:
+		var c: CharmDef = run.charms[i] if i < run.charms.size() else null
+		var tile: CharmTile = CharmTile.make(c)
+		tile.selected = i == _sell_pick
+		if c != null:
+			var idx: int = i
+			tile.pressed.connect(func() -> void:
+				Sfx.play("tap")
+				_sell_pick = -1 if _sell_pick == idx else idx
+				_show_shop())
+		row.add_child(tile)
+	return row
+
+
+# --- end -----------------------------------------------------------------
+
+func _save() -> void:
+	Save.set_value("run", {"snap": RunSnapshot.to_dict(run), "daily": daily_key})
 
 
 func _finish() -> void:
 	var won: bool = run.phase == RunState.Phase.WON
 	var cleared: int = run.table
-	if cleared > int(Save.get_value("best_table", 0)):
+	var best_table: int = int(Save.get_value("best_table", 0))
+	var best_hand: int = int(Save.get_value("best_hand", 0))
+	var new_best: bool = cleared > best_table or run.best_hand > best_hand
+	if cleared > best_table:
 		Save.set_value("best_table", cleared)
-	if run.best_hand > int(Save.get_value("best_hand", 0)):
+	if run.best_hand > best_hand:
 		Save.set_value("best_hand", run.best_hand)
-	var stars: int = 3 if won else 0
-	var text: String = "Tables cleared: %d of %d\nBest hand: %d\nSeed %d" % [cleared, run.def.targets.size(), run.best_hand, run.seed]
-	finished.emit(won, stars, text)
-
-
-func _show_shop(res: Dictionary) -> void:
-	Ui.clear(_stage)
-	_refresh_head()
-	_stage.add_child(Ui.label("Table cleared with %s for %d" % [res.get("title", ""), res.get("total", 0)], Ui.FONT, Ui.GOOD))
-	_stage.add_child(Ui.label("Charm shop", Ui.FONT_BIG, accent))
-	for i: int in run.offers.size():
-		var c: CharmDef = run.offers[i]
-		var idx: int = i
-		_stage.add_child(_card(c, "Buy %d" % c.price, func() -> void:
-			if run.buy(idx):
-				Sfx.play("coin")
-			else:
-				Sfx.play("bad")
-			_show_shop(res), run.coins < c.price or run.charms.size() >= run.def.max_charms))
-	if not run.charms.is_empty():
-		_stage.add_child(Ui.label("Your charms (%d/%d)" % [run.charms.size(), run.def.max_charms], Ui.FONT_SMALL, Ui.MUTED))
-		for i: int in run.charms.size():
-			var c: CharmDef = run.charms[i]
-			var idx: int = i
-			_stage.add_child(_card(c, "Sell %d" % (c.price / 2), func() -> void:
-				run.sell(idx)
-				_show_shop(res), false))
-	_stage.add_child(Ui.spacer())
-	var row: HBoxContainer = Ui.hbox()
-	var reroll: Button = Ui.button("New charms (%d)" % run.def.shop_reroll_price, func() -> void:
-		run.reroll_shop()
-		_show_shop(res))
-	reroll.disabled = run.coins < run.def.shop_reroll_price
-	reroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var star: Button = Ui.button("Star face (%d)" % run.def.star_face_price, func() -> void:
-		var d: int = run.buy_star_face()
-		if d >= 0:
-			Sfx.play("coin")
-		_show_shop(res))
-	star.disabled = run.coins < run.def.star_face_price
-	star.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	row.add_child(reroll)
-	row.add_child(star)
-	_stage.add_child(row)
-	_stage.add_child(Ui.button("Next table: %d" % run.def.targets[run.table], func() -> void:
-		run.leave_shop()
-		_show_roll(false)))
-
-
-func _card(c: CharmDef, action: String, on_press: Callable, disabled: bool) -> PanelContainer:
-	var p: PanelContainer = Ui.panel()
-	var row: HBoxContainer = Ui.hbox()
-	var text: VBoxContainer = Ui.vbox(4)
-	text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	text.add_child(Ui.label(c.title, Ui.FONT, Ui.TEXT, HORIZONTAL_ALIGNMENT_LEFT))
-	text.add_child(Ui.label(c.text, Ui.FONT_SMALL, Ui.MUTED, HORIZONTAL_ALIGNMENT_LEFT))
-	row.add_child(text)
-	var b: Button = Ui.button(action, on_press, 240)
-	b.disabled = disabled
-	row.add_child(b)
-	p.add_child(row)
-	return p
+	if daily_key != "":
+		var all: Dictionary = Save.get_value("daily", {})
+		var prev: Dictionary = all.get(daily_key, {})
+		Save.set_value("daily", {daily_key: {
+			"table": maxi(cleared, int(prev.get("table", 0))),
+			"hand": maxi(run.best_hand, int(prev.get("hand", 0))),
+		}})
+	Save.clear_value("run")
+	var names: Array[String] = []
+	for c: CharmDef in run.charms:
+		names.append(c.title)
+	result = {
+		"won": won, "table": cleared, "tables": run.def.targets.size(), "best_hand": run.best_hand,
+		"charms": ", ".join(names), "seed": run.seed, "new_best": new_best, "daily": daily_key != "",
+	}
+	var text: String = "%s\n%s" % [Str.CLEARED_OF % [cleared, run.def.targets.size()], Str.BEST_HAND % run.best_hand]
+	finished.emit(won, 0, text)
