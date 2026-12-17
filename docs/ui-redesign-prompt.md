@@ -11,8 +11,8 @@ Repo state at time of writing: v1.0.0 (version code 1), one 8-table run, 12 char
 - Stack fixed: Godot 4.6.3, GDScript with static typing, Compatibility renderer, portrait 1080x1920, `canvas_items` stretch, `expand` aspect. GUT 9.6.1 tests.
 - DO NOT change game rules (`rules/scorer.gd`, `rules/run_state.gd` behaviour), `data/run.tres` or `tools/make_data.gd` tables. `test_scorer.gd` and `test_run_state.gd` stay green unchanged. Add tests; never weaken existing ones.
 - New rules-side helpers (save snapshot, score breakdown, daily seed) go in `rules/` as RefCounted with no Node dependencies, and read the existing rules instead of copying them.
-- Work only inside `apps/lucky_rolls/`. Change the app's own `kit/` copy, never `apps/_kit/`, `apps/tools/`, `addons/` or the shared release workflow.
-- `apps/tools/test.sh lucky_rolls` passes with no ERROR or WARNING before every commit.
+- Change only this game's own files. Leave `addons/` and the release workflow as they are.
+- `tools/test.sh` passes with no ERROR or WARNING before every commit.
 - Bump `config/version` (project.godot) and `version/code` (export_presets.cfg) in the PR.
 - Placeholder art only: `_draw()` shapes, Labels, StyleBoxFlat. No image assets, no emoji or symbol glyphs the bundled Fredoka font lacks (it has `×`, `·`, `–`, `…`; it lacks arrows, check marks and `★`, so draw those).
 - Offline. No ads, IAP, analytics, network, timers or energy. No gambling framing: no chips-and-cards casino look, no slot sounds, no "bet" wording. It is a dice puzzle.
