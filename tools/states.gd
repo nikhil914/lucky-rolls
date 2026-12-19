@@ -1,7 +1,7 @@
 extends Node
 ## Screenshots of set states, for docs and checks. Args after --: out.png state
 ## States: title, first, table, held, scoring, cleared, shop, results, settings, simple,
-## and the sheets: looks, stats, goals, awards.
+## and the sheets: daily, looks, stats, goals, awards.
 
 func _ready() -> void:
 	var root: Window = get_tree().root
@@ -23,7 +23,7 @@ func _ready() -> void:
 			pass
 		"settings":
 			main.call("show_settings")
-		"looks", "stats", "goals", "awards":
+		"looks", "stats", "goals", "awards", "daily":
 			if main.has_method("show_" + state):
 				main.call("show_" + state)
 		_:

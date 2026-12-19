@@ -5,12 +5,19 @@ extends VBoxContainer
 signal finished(won: bool, stars: int, text: String)
 signal title_changed(text: String)
 signal help_requested
+## Even the Saver level is slow on this phone: the shell may offer the simple board once.
+signal simple_board_offered
 
 const TIP_DONE: int = 3
 
 var run: RunState
 var accent: Color = Look.MULT
 var daily_key: String = ""
+## A daily already scored today, or a past daily: played for fun, the result is not kept.
+var practice: bool = false
+var progress: Progress
+## Rerolls spent on the current table, for goals and awards about clean tables.
+var rerolls_used: int = 0
 ## Filled when the run ends: won, table, tables, best_hand, charms, seed, new_best, daily.
 var result: Dictionary = {}
 
@@ -46,14 +53,18 @@ var _anim_mult: float = 0.0
 var _sell_pick: int = -1
 var _shop_note: String = ""
 var _earned: int = 0
-## Rerolls spent on the current table, for goals and awards about clean tables.
-var _rerolls_used: int = 0
+## Everything earned this run (goals, looks, awards), for the results sheet.
+var run_notes: Array[Dictionary] = []
+var _seen_offers: Dictionary = {}
+var _toast: PanelContainer
 
 
-func setup(r: RunState, accent_colour: Color, daily: String = "") -> void:
+func setup(r: RunState, accent_colour: Color, daily: String = "", is_practice: bool = false) -> void:
 	run = r
 	accent = accent_colour
 	daily_key = daily
+	practice = is_practice and daily != ""
+	progress = Progress.live()
 
 
 func _ready() -> void:
@@ -131,7 +142,7 @@ func _make_board() -> DiceStage:
 
 ## The equipped looks, as colours for the 3D table.
 static func table_style() -> Dictionary:
-	return Looks.style(Looks.sanitize(Save.get_value("looks", {}), Stats.counters()))
+	return Looks.style(Looks.sanitize(Save.get_value("looks", {}), Stats.saved_counters()))
 
 
 ## Takes the board out of the screen being cleared, so it survives between hands.
@@ -178,7 +189,10 @@ func _refresh_head(animate_meter: bool = false) -> void:
 		_target_l.text = Str.TARGET % run.target()
 		_meter.set_value(run.table_score, animate_meter)
 		var t: int = mini(run.table + 1, n)
-		title_changed.emit((Str.DAILY_TABLE_OF if daily_key != "" else Str.TABLE_OF) % [t, n])
+		var fmt: String = Str.TABLE_OF
+		if daily_key != "":
+			fmt = Str.PRACTICE_TABLE_OF if practice else Str.DAILY_TABLE_OF
+		title_changed.emit(fmt % [t, n])
 	_hands.total = run.def.hands_per_table
 	_hands.filled = run.hands_left
 	_hands.accessibility_name = "%d %s" % [run.hands_left, Str.HANDS]
@@ -439,7 +453,7 @@ func _on_reroll() -> void:
 		_reject(_reroll)
 		return
 	run.reroll()
-	_rerolls_used += 1
+	rerolls_used += 1
 	Sfx.haptic("tick")
 	_advance_tip(1)
 	_save()
@@ -481,6 +495,15 @@ func _on_play() -> void:
 	run.play_hand()
 	_earned = run.coins - coins_before
 	_advance_tip(2)
+	var used_star: bool = false
+	for d: Dictionary in steps["dice"]:
+		if faces[int(d["index"])] == Scorer.STAR:
+			used_star = true
+	progress.hand(int(steps["rank"]), int(steps["total"]), (steps["charms"] as Array).size(), used_star)
+	if run.phase == RunState.Phase.SHOP or run.phase == RunState.Phase.WON:
+		progress.table_beaten(run.table, run.table_score, run.hands_left, rerolls_used)
+	progress.store()
+	_show_notes()
 	if run.phase == RunState.Phase.WON or run.phase == RunState.Phase.OVER:
 		Save.clear_value("run")
 	else:
@@ -668,6 +691,14 @@ func _advance_tip(from: int) -> void:
 func _show_shop() -> void:
 	_detach_board()
 	Ui.clear(_stage)
+	var fresh: Array[String] = []
+	for c: CharmDef in run.offers:
+		if not _seen_offers.has(c.id):
+			_seen_offers[c.id] = true
+			fresh.append(c.id)
+	if not fresh.is_empty():
+		progress.saw_charms(fresh)
+		progress.store()
 	_reroll = null
 	_play = null
 	_hand_l = null
@@ -730,6 +761,9 @@ func _show_shop() -> void:
 	var star: Button = Ui.button(Str.STAR_FACE % run.def.star_face_price, func() -> void:
 		var d: int = run.buy_star_face()
 		if d >= 0:
+			progress.star_face()
+			progress.store()
+			_show_notes()
 			Sfx.play("coin")
 			_shop_note = Str.STAR_ADDED % (d + 1)
 			_save()
@@ -753,7 +787,8 @@ func _show_shop() -> void:
 	_stage.add_child(scroll)
 	var next: Button = Ui.button(Str.NEXT_TABLE % run.target(), func() -> void:
 		run.leave_shop()
-		_rerolls_used = 0
+		rerolls_used = 0
+		_seen_offers.clear()
 		_shop_note = ""
 		_sell_pick = -1
 		_save()
@@ -791,6 +826,9 @@ func _offer_card(list: VBoxContainer, i: int) -> Button:
 	var idx: int = i
 	var b: Button = Ui.button(label, func() -> void:
 		if run.buy(idx):
+			progress.bought_charm(run.charms.size())
+			progress.store()
+			_show_notes()
 			Sfx.play("coin")
 			Sfx.haptic("thud")
 			_shop_note = ""
@@ -826,7 +864,44 @@ func _owned_row() -> HBoxContainer:
 # --- end -----------------------------------------------------------------
 
 func _save() -> void:
-	Save.set_value("run", {"snap": RunSnapshot.to_dict(run), "daily": daily_key})
+	Save.set_value("run", {"snap": RunSnapshot.to_dict(run), "daily": daily_key, "practice": practice, "rerolls_used": rerolls_used})
+
+
+## Shows what play just earned (a finished goal, a new look, an award) in a short toast.
+func _show_notes() -> void:
+	var notes: Array[Dictionary] = progress.take_notes()
+	if notes.is_empty():
+		return
+	run_notes.append_array(notes)
+	var lines: Array[String] = []
+	for n: Dictionary in notes:
+		lines.append(Str.note_line(n))
+	Sfx.play("good")
+	_show_toast("\n".join(lines))
+
+
+func _show_toast(text: String) -> void:
+	if _toast != null and is_instance_valid(_toast):
+		_toast.queue_free()
+	_toast = Ui.panel(Ui.PANEL_HI)
+	_toast.top_level = true
+	_toast.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var l: Label = Ui.label(text, Look.CAPTION, Ui.GOOD)
+	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_toast.add_child(l)
+	_toast.accessibility_live = DisplayServer.LIVE_POLITE
+	add_child(_toast)
+	var w: float = minf(size.x, 900.0)
+	_toast.custom_minimum_size = Vector2(w, 0)
+	_toast.global_position = global_position + Vector2((size.x - w) * 0.5, 4.0)
+	var toast: PanelContainer = _toast
+	var t: Tween = create_tween()
+	if not Look.reduce_motion():
+		toast.modulate.a = 0.0
+		t.tween_property(toast, "modulate:a", 1.0, Look.FAST)
+	t.tween_interval(2.6)
+	t.tween_property(toast, "modulate:a", 0.0, Look.BASE)
+	t.tween_callback(toast.queue_free)
 
 
 func _finish() -> void:
@@ -839,20 +914,37 @@ func _finish() -> void:
 		Save.set_value("best_table", cleared)
 	if run.best_hand > best_hand:
 		Save.set_value("best_hand", run.best_hand)
-	if daily_key != "":
-		var all: Dictionary = Save.get_value("daily", {})
-		var prev: Dictionary = all.get(daily_key, {})
-		Save.set_value("daily", {daily_key: {
-			"table": maxi(cleared, int(prev.get("table", 0))),
-			"hand": maxi(run.best_hand, int(prev.get("hand", 0))),
-		}})
+	var scored_daily: bool = daily_key != "" and not practice
+	if scored_daily:
+		var all: Dictionary = (Save.get_value("daily", {}) as Dictionary).duplicate()
+		if all.has(daily_key):
+			scored_daily = false
+		else:
+			all[daily_key] = {"table": cleared, "hand": run.best_hand, "won": won}
+			Save.set_value("daily", DailyRecord.trim(all))
 	Save.clear_value("run")
 	var names: Array[String] = []
+	var ids: Array[String] = []
 	for c: CharmDef in run.charms:
 		names.append(c.title)
+		ids.append(c.id)
+	var first_run: bool = not bool(Save.get_value("first_run_done", false))
+	var looks_before: Dictionary = Looks.next_unlock(progress.stats.counters())
+	var books: Dictionary = progress.run_finished({
+		"table": cleared, "won": won, "daily": daily_key != "", "practice": not scored_daily,
+		"seed": run.seed, "date": daily_key if daily_key != "" else progress.today,
+		"best_hand": run.best_hand, "charms": ids,
+	})
+	progress.store()
+	run_notes.append_array(progress.take_notes())
+	Save.set_value("first_run_done", true)
 	result = {
 		"won": won, "table": cleared, "tables": run.def.targets.size(), "best_hand": run.best_hand,
 		"charms": ", ".join(names), "seed": run.seed, "new_best": new_best, "daily": daily_key != "",
+		"daily_key": daily_key, "scored_daily": scored_daily, "practice": daily_key != "" and not scored_daily,
+		"new_table": bool(books.get("new_table", false)), "new_hand": run.best_hand > best_hand,
+		"new_daily": bool(books.get("new_daily", false)), "streak": books.get("streak", {}),
+		"first_run": first_run, "notes": run_notes.duplicate(), "next_look": looks_before,
 	}
 	var text: String = "%s\n%s" % [Str.CLEARED_OF % [cleared, run.def.targets.size()], Str.BEST_HAND % run.best_hand]
 	finished.emit(won, 0, text)

@@ -8,20 +8,20 @@ const SLOTS: Array[String] = ["dice", "pips", "felt", "rail"]
 
 ## stat: the Stats counter that unlocks it ("" = owned from the start). need: how many.
 const ITEMS: Array[Dictionary] = [
-	{"id": "dice_ivory", "slot": "dice", "name": "Ivory dice", "color": "#f4f1ea", "grain": 0.0, "stat": "", "need": 0},
-	{"id": "dice_bone", "slot": "dice", "name": "Bone dice", "color": "#e9dcc0", "grain": 0.07, "stat": "tables", "need": 5},
-	{"id": "dice_glass", "slot": "dice", "name": "Glass dice", "color": "#cfe9f3", "grain": 0.0, "stat": "goal_points", "need": 5, "gloss": true},
-	{"id": "dice_maple", "slot": "dice", "name": "Maple dice", "color": "#ecca8e", "grain": 0.12, "stat": "tables", "need": 25},
-	{"id": "dice_marble", "slot": "dice", "name": "Marble dice", "color": "#ebeae6", "grain": 0.2, "stat": "runs_won", "need": 1, "gloss": true},
-	{"id": "pips_ink", "slot": "pips", "name": "Ink pips", "color": "#2b2d3a", "stat": "", "need": 0},
-	{"id": "pips_ruby", "slot": "pips", "name": "Ruby pips", "color": "#8e1b2a", "stat": "hands", "need": 50},
-	{"id": "pips_bronze", "slot": "pips", "name": "Bronze pips", "color": "#5a3c10", "stat": "goal_points", "need": 15},
-	{"id": "felt_green", "slot": "felt", "name": "Green felt", "color": "#1f4a42", "stat": "", "need": 0},
-	{"id": "felt_wine", "slot": "felt", "name": "Wine felt", "color": "#5a2232", "stat": "dailies", "need": 3},
-	{"id": "felt_midnight", "slot": "felt", "name": "Midnight felt", "color": "#1d2a52", "stat": "runs_won", "need": 3},
-	{"id": "rail_oak", "slot": "rail", "name": "Oak rail", "color": "#8f5f33", "stat": "", "need": 0},
-	{"id": "rail_cherry", "slot": "rail", "name": "Cherry rail", "color": "#7e3424", "stat": "goal_points", "need": 3},
-	{"id": "rail_ebony", "slot": "rail", "name": "Ebony rail", "color": "#4a362b", "stat": "tables", "need": 60},
+	{"id": "dice_ivory", "slot": "dice", "color": "#f4f1ea", "grain": 0.0, "stat": "", "need": 0},
+	{"id": "dice_bone", "slot": "dice", "color": "#e9dcc0", "grain": 0.07, "stat": "tables", "need": 5},
+	{"id": "dice_glass", "slot": "dice", "color": "#cfe9f3", "grain": 0.0, "stat": "goal_points", "need": 5, "gloss": true},
+	{"id": "dice_maple", "slot": "dice", "color": "#ecca8e", "grain": 0.12, "stat": "tables", "need": 25},
+	{"id": "dice_marble", "slot": "dice", "color": "#ebeae6", "grain": 0.2, "stat": "runs_won", "need": 1, "gloss": true},
+	{"id": "pips_ink", "slot": "pips", "color": "#2b2d3a", "stat": "", "need": 0},
+	{"id": "pips_ruby", "slot": "pips", "color": "#8e1b2a", "stat": "hands", "need": 50},
+	{"id": "pips_bronze", "slot": "pips", "color": "#5a3c10", "stat": "goal_points", "need": 15},
+	{"id": "felt_green", "slot": "felt", "color": "#1f4a42", "stat": "", "need": 0},
+	{"id": "felt_wine", "slot": "felt", "color": "#5a2232", "stat": "dailies", "need": 3},
+	{"id": "felt_midnight", "slot": "felt", "color": "#1d2a52", "stat": "runs_won", "need": 3},
+	{"id": "rail_oak", "slot": "rail", "color": "#8f5f33", "stat": "", "need": 0},
+	{"id": "rail_cherry", "slot": "rail", "color": "#7e3424", "stat": "goal_points", "need": 3},
+	{"id": "rail_ebony", "slot": "rail", "color": "#4a362b", "stat": "tables", "need": 60},
 ]
 
 
