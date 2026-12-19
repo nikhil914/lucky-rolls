@@ -22,6 +22,9 @@ func play_label() -> String:
 
 
 func title_art(box: VBoxContainer) -> void:
+	if not Save.simple_board():
+		box.add_child(TitleDie.new())
+		return
 	var dice: MiniDice = MiniDice.make([5, Scorer.STAR, 6], 150.0)
 	dice.gap = 30.0
 	dice.tilt = true

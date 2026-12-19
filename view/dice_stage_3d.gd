@@ -172,7 +172,7 @@ func _ready() -> void:
 # Building the scene
 
 func _make_materials() -> void:
-	_dice_mat = _shader(DICE_SHADER)
+	_dice_mat = shader_material(DICE_SHADER)
 	_felt_mat = StandardMaterial3D.new()
 	_felt_mat.vertex_color_use_as_albedo = true
 	_felt_mat.roughness = 0.95
@@ -184,13 +184,13 @@ func _make_materials() -> void:
 	_wood_mat.rim_enabled = true
 	_wood_mat.rim = 0.2
 	_wood_mat.rim_tint = 0.5
-	_floor_mat = _shader(FLOOR_SHADER)
-	_blob_mat = _shader(BLOB_SHADER)
+	_floor_mat = shader_material(FLOOR_SHADER)
+	_blob_mat = shader_material(BLOB_SHADER)
 	_blob_mat.render_priority = -1
-	_glow_mat = _shader(GLOW_SHADER)
+	_glow_mat = shader_material(GLOW_SHADER)
 
 
-static func _shader(code: String) -> ShaderMaterial:
+static func shader_material(code: String) -> ShaderMaterial:
 	var sh: Shader = Shader.new()
 	sh.code = code
 	var m: ShaderMaterial = ShaderMaterial.new()
@@ -554,6 +554,20 @@ func set_hint(on: bool) -> void:
 	_overlay.queue_redraw()
 
 
+func finish_motion() -> void:
+	for i: int in _dice.size():
+		var d: Dictionary = _dice[i]
+		d["slide"] = -1.0
+		if float(d["tumble"]) >= 0.0:
+			d["tumble"] = -1.0
+			d["pos"] = d["to"]
+			d["rot"] = d["to_q"]
+			landed.emit(i)
+		else:
+			d["pos"] = _rest(i, bool(d["held"]))
+		_place_die(i)
+
+
 ## Skips running effects to their end state, for a tap that fast-forwards scoring.
 func skip_effects() -> void:
 	clock.skip()
@@ -783,7 +797,7 @@ func _advance_token(i: int, dt: float, idle: bool) -> void:
 func _shower() -> void:
 	var cap: int = int(CHIPS * float(LEVELS[quality]["chips"]))
 	if Look.reduce_motion():
-		cap = mini(cap, 10)
+		cap = 0
 	var colors: Array[Color] = [Look.CHIPS, Look.CHIPS, Look.MULT, Look.REROLL, Look.XMULT]
 	var mm: MultiMesh = _chips.multimesh
 	for k: int in cap:

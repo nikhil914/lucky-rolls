@@ -63,8 +63,10 @@ func _table(main: Node, state: String) -> void:
 		view.call("_show_roll", false)
 	await _frames(60)
 	if state == "scoring" or state == "cleared":
+		# Slow time down so the shot lands mid-animation on a slow software renderer.
+		Engine.time_scale = 0.25
 		view.call("_on_play")
-		await _frames(56 if state == "cleared" else 34)
+		await _frames(30 if state == "cleared" else 14)
 	if state == "results":
 		run.phase = RunState.Phase.OVER
 		run.table = 3

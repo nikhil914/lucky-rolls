@@ -34,6 +34,12 @@ func is_busy() -> bool:
 	return any_tumbling()
 
 
+## Ends every roll and slide now, landing each die on its face. A tap during a roll does
+## this, so input is never blocked by an animation.
+func finish_motion() -> void:
+	pass
+
+
 func face_of(_i: int) -> int:
 	return 1
 

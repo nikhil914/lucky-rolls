@@ -46,6 +46,8 @@ var _anim_mult: float = 0.0
 var _sell_pick: int = -1
 var _shop_note: String = ""
 var _earned: int = 0
+## Rerolls spent on the current table, for goals and awards about clean tables.
+var _rerolls_used: int = 0
 
 
 func setup(r: RunState, accent_colour: Color, daily: String = "") -> void:
@@ -407,8 +409,8 @@ func _refresh_buttons() -> void:
 	if _reroll == null:
 		return
 	_reroll.text = Str.REROLL_BTN % run.rerolls_left
-	_reroll.disabled = _busy or _landing > 0 or not _can_reroll()
-	_play.disabled = _busy or _landing > 0
+	_reroll.disabled = _busy or not _can_reroll()
+	_play.disabled = _busy
 	if _board != null:
 		_board.set_disabled(_busy)
 
@@ -422,7 +424,7 @@ func _on_die(i: int) -> void:
 		return
 	run.toggle_hold(i)
 	Sfx.play("hold" if run.held[i] else "release")
-	Sfx.buzz(10)
+	Sfx.haptic("select")
 	_advance_tip(0)
 	_save()
 	_update_readout()
@@ -430,22 +432,31 @@ func _on_die(i: int) -> void:
 
 
 func _on_reroll() -> void:
-	if _busy or _landing > 0:
+	if _busy:
 		return
+	_land_now()
 	if not _can_reroll():
 		_reject(_reroll)
 		return
 	run.reroll()
-	Sfx.buzz(20)
+	_rerolls_used += 1
+	Sfx.haptic("tick")
 	_advance_tip(1)
 	_save()
 	_refresh_head()
 	_show_dice(true, true)
 
 
+## Lands any dice still rolling, so a tap during a roll acts at once instead of waiting.
+func _land_now() -> void:
+	if _landing > 0 and _board != null:
+		_board.finish_motion()
+	_landing = 0
+
+
 func _reject(target: Control) -> void:
 	Sfx.play("bonk")
-	Sfx.buzz(30)
+	Sfx.haptic("error")
 	if target == null or Look.reduce_motion():
 		return
 	var x: float = target.position.x
@@ -459,8 +470,9 @@ func _reject(target: Control) -> void:
 # --- scoring --------------------------------------------------------------
 
 func _on_play() -> void:
-	if _busy or _landing > 0 or run.phase != RunState.Phase.ROLL:
+	if _busy or run.phase != RunState.Phase.ROLL:
 		return
+	_land_now()
 	var faces: Array[int] = run.faces.duplicate()
 	var steps: Dictionary = Breakdown.steps(faces, run.def, run.charms, {"hand_index": run.hand_index, "held": run.held_count()})
 	var score_before: int = run.table_score
@@ -502,7 +514,7 @@ func _animate_score(steps: Dictionary, score_before: int, target: int) -> void:
 			_show_anim_numbers()
 			if not quiet:
 				Sfx.play("step", pitch)
-			Sfx.buzz(8))
+			Sfx.haptic("tick"))
 		k += 1
 	for c: Dictionary in steps["charms"]:
 		var pitch: float = Look.step_pitch(k)
@@ -517,7 +529,7 @@ func _animate_score(steps: Dictionary, score_before: int, target: int) -> void:
 			_show_anim_numbers()
 			if not quiet:
 				Sfx.play("step", pitch)
-			Sfx.buzz(8))
+			Sfx.haptic("tick"))
 		k += 1
 	var chord_root: float = Look.step_pitch(mini(k, 5)) * 0.5
 	_tween.tween_interval(Look.dur(0.12))
@@ -556,7 +568,6 @@ func _after_score() -> void:
 
 func _show_cleared_banner() -> void:
 	Sfx.play("coin")
-	Sfx.buzz(60)
 	_track.cleared = run.table
 	Ui.clear(_banner)
 	var plate: PanelContainer = Ui.panel(Look.FELT_EDGE)
@@ -742,6 +753,7 @@ func _show_shop() -> void:
 	_stage.add_child(scroll)
 	var next: Button = Ui.button(Str.NEXT_TABLE % run.target(), func() -> void:
 		run.leave_shop()
+		_rerolls_used = 0
 		_shop_note = ""
 		_sell_pick = -1
 		_save()
@@ -780,7 +792,7 @@ func _offer_card(list: VBoxContainer, i: int) -> Button:
 	var b: Button = Ui.button(label, func() -> void:
 		if run.buy(idx):
 			Sfx.play("coin")
-			Sfx.buzz(20)
+			Sfx.haptic("thud")
 			_shop_note = ""
 			_save()
 		else:

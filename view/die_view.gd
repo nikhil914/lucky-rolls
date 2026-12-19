@@ -71,6 +71,16 @@ func show_face(f: int, is_held: bool, is_scoring: bool, tumble: bool = false, de
 	queue_redraw()
 
 
+## Lands a running roll at once.
+func finish_tumble() -> void:
+	if _tumble <= 0.0:
+		return
+	_tumble = 0.0
+	_shown = face
+	queue_redraw()
+	landed.emit(index)
+
+
 func is_tumbling() -> bool:
 	return _tumble > 0.0
 

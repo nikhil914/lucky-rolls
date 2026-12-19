@@ -257,7 +257,7 @@ func _on_finished(won: bool, stars: int, text: String) -> void:
 	if won and level_count() > 0:
 		Save.set_stars(_level, stars)
 	Sfx.play("win" if won else "lose")
-	Sfx.buzz(60)
+	Sfx.haptic("success" if won else "thud")
 	var box: VBoxContainer = Ui.vbox(Ui.GAP * 2)
 	box.add_child(Ui.label(result_head(won), Ui.FONT_BIG, Ui.GOOD if won else Ui.BAD))
 	if won and stars > 0:

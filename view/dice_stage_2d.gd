@@ -39,6 +39,11 @@ func is_tumbling(i: int) -> bool:
 	return _dice[i].is_tumbling()
 
 
+func finish_motion() -> void:
+	for d: DieView in _dice:
+		d.finish_tumble()
+
+
 func face_of(i: int) -> int:
 	return _dice[i].face
 
