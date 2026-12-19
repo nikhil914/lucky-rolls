@@ -99,6 +99,16 @@ func again_label() -> String:
 	return "Play again" if level_count() == 0 else "Retry"
 
 
+## The first screen after launch. Override to open straight into play.
+func first_screen() -> void:
+	show_title()
+
+
+## Called when the version label in Settings is tapped five times. Debug builds only.
+func version_tapped() -> void:
+	pass
+
+
 func set_title(text: String) -> void:
 	if _title_label != null:
 		_title_label.text = text
@@ -118,7 +128,7 @@ func _ready() -> void:
 		_root.add_theme_constant_override("margin_" + side, Ui.PAD)
 	_root.add_theme_constant_override("margin_top", TOP_SAFE)
 	add_child(_root)
-	show_title()
+	first_screen()
 
 
 func _notification(what: int) -> void:
@@ -227,7 +237,17 @@ func show_settings() -> void:
 	settings_extras(box)
 	box.add_child(Ui.spacer())
 	var version: String = str(ProjectSettings.get_setting("application/config/version", ""))
-	box.add_child(Ui.label("%s %s" % [app_title(), version], Ui.FONT_SMALL, Ui.MUTED))
+	var version_l: Label = Ui.label("%s %s" % [app_title(), version], Ui.FONT_SMALL, Ui.MUTED)
+	if OS.is_debug_build():
+		var taps: Array[int] = [0]
+		version_l.mouse_filter = Control.MOUSE_FILTER_STOP
+		version_l.gui_input.connect(func(event: InputEvent) -> void:
+			var press: InputEventMouseButton = event as InputEventMouseButton
+			if press != null and press.pressed:
+				taps[0] += 1
+				if taps[0] % 5 == 0:
+					version_tapped())
+	box.add_child(version_l)
 	_root.add_child(box)
 
 
@@ -257,7 +277,7 @@ func _on_finished(won: bool, stars: int, text: String) -> void:
 	if won and level_count() > 0:
 		Save.set_stars(_level, stars)
 	Sfx.play("win" if won else "lose")
-	Sfx.buzz(60)
+	Sfx.haptic("success" if won else "thud")
 	var box: VBoxContainer = Ui.vbox(Ui.GAP * 2)
 	box.add_child(Ui.label(result_head(won), Ui.FONT_BIG, Ui.GOOD if won else Ui.BAD))
 	if won and stars > 0:
@@ -280,6 +300,7 @@ func _on_finished(won: bool, stars: int, text: String) -> void:
 		_close_overlay()
 		_leave_game()))
 	_show_overlay(box).set_meta("results", true)
+	Engine.max_fps = 30
 	(focus if focus != null else again).grab_focus.call_deferred()
 
 
@@ -332,6 +353,8 @@ func _close_overlay() -> void:
 func _set_screen(name: String) -> void:
 	_close_overlay()
 	_screen = name
+	# Menus are still pictures; only play needs the full frame rate.
+	Engine.max_fps = 60 if name == "game" else 30
 	_game = null
 	_title_label = null
 	Ui.clear(_root)

@@ -17,7 +17,19 @@ const TONES: Dictionary = {
 	"tick": [1500.0, 1250.0, 0.03],
 	"step": [523.25, 523.25, 0.11],
 	"bonk": [190.0, 120.0, 0.16],
+	"knock": [180.0, 95.0, 0.05],
+	"chip": [2100.0, 1700.0, 0.04],
 }
+## name: [pulse ms, amplitude 0..1, pulses, gap ms]. Short and crisp, never a long buzz.
+const HAPTICS: Dictionary = {
+	"tick": [12, 0.35, 1, 0],
+	"select": [15, 0.5, 1, 0],
+	"thud": [25, 0.8, 1, 0],
+	"success": [12, 0.5, 3, 70],
+	"error": [20, 0.7, 2, 90],
+}
+## Repeats of one sound drift up to this far in pitch, so a run of taps never sounds stuck.
+const PITCH_JITTER: float = 0.03
 const HAPTIC_MS: int = 25
 
 var _streams: Dictionary = {}
@@ -42,7 +54,7 @@ func play(name: String, pitch: float = 1.0) -> void:
 	var p: AudioStreamPlayer = _players[_next]
 	_next = (_next + 1) % _players.size()
 	p.stream = _streams[name]
-	p.pitch_scale = clampf(pitch, 0.25, 4.0)
+	p.pitch_scale = clampf(pitch * randf_range(1.0 - PITCH_JITTER, 1.0 + PITCH_JITTER), 0.25, 4.0)
 	p.play()
 
 
@@ -54,7 +66,21 @@ func chord(root: float = 1.0) -> void:
 
 func buzz(ms: int = HAPTIC_MS) -> void:
 	if Save.haptics_on():
-		Input.vibrate_handheld(ms)
+		Input.vibrate_handheld(mini(ms, 30), 0.6)
+
+
+## Plays a named haptic pattern from HAPTICS.
+func haptic(name: String) -> void:
+	if not Save.haptics_on() or not HAPTICS.has(name):
+		return
+	var h: Array = HAPTICS[name]
+	var ms: int = int(h[0])
+	var amp: float = float(h[1])
+	Input.vibrate_handheld(ms, amp)
+	for k: int in range(1, int(h[2])):
+		get_tree().create_timer(float(h[3]) * k / 1000.0).timeout.connect(func() -> void:
+			if Save.haptics_on():
+				Input.vibrate_handheld(ms, amp))
 
 
 func _make_tone(from_hz: float, to_hz: float, seconds: float) -> AudioStreamWAV:

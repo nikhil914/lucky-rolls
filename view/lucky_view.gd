@@ -5,12 +5,19 @@ extends VBoxContainer
 signal finished(won: bool, stars: int, text: String)
 signal title_changed(text: String)
 signal help_requested
+## Even the Saver level is slow on this phone: the shell may offer the simple board once.
+signal simple_board_offered
 
 const TIP_DONE: int = 3
 
 var run: RunState
 var accent: Color = Look.MULT
 var daily_key: String = ""
+## A daily already scored today, or a past daily: played for fun, the result is not kept.
+var practice: bool = false
+var progress: Progress
+## Rerolls spent on the current table, for goals and awards about clean tables.
+var rerolls_used: int = 0
 ## Filled when the run ends: won, table, tables, best_hand, charms, seed, new_best, daily.
 var result: Dictionary = {}
 
@@ -24,7 +31,7 @@ var _coins_l: Label
 var _charm_row: HBoxContainer
 var _tiles: Array[CharmTile] = []
 var _stage: VBoxContainer
-var _dice: Array[DieView] = []
+var _board: DiceStage
 var _coach: PanelContainer
 var _coach_l: Label
 var _banner: VBoxContainer
@@ -46,12 +53,19 @@ var _anim_mult: float = 0.0
 var _sell_pick: int = -1
 var _shop_note: String = ""
 var _earned: int = 0
+## Everything earned this run (goals, looks, awards), for the results sheet.
+var run_notes: Array[Dictionary] = []
+var _seen_offers: Dictionary = {}
+var _watch: QualityWatch
+var _toast: PanelContainer
 
 
-func setup(r: RunState, accent_colour: Color, daily: String = "") -> void:
+func setup(r: RunState, accent_colour: Color, daily: String = "", is_practice: bool = false) -> void:
 	run = r
 	accent = accent_colour
 	daily_key = daily
+	practice = is_practice and daily != ""
+	progress = Progress.live()
 
 
 func _ready() -> void:
@@ -109,6 +123,68 @@ static func _tag(text: String, size: int, color: Color) -> Label:
 	return l
 
 
+# --- board ----------------------------------------------------------------
+
+func _make_board() -> DiceStage:
+	var b: DiceStage
+	if Save.simple_board():
+		b = DiceStage2D.new()
+		_watch = null
+	else:
+		_watch = QualityWatch.new(Graphics.level(), Save.graphics() == "auto", Save.get_value("simple_offer", "") != "")
+		var b3: DiceStage3D = DiceStage3D.new()
+		b3.quality = Graphics.level()
+		b3.look_style = table_style()
+		b = b3
+	b.accent = accent
+	b.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	b.tapped.connect(_on_die)
+	b.landed.connect(_on_landed)
+	return b
+
+
+func _process(delta: float) -> void:
+	if _watch == null or not (_board is DiceStage3D) or not _board.is_visible_in_tree():
+		return
+	match _watch.record(delta * 1000.0):
+		"step":
+			Save.set_value("auto_level", _watch.level)
+			(_board as DiceStage3D).apply_quality(_watch.level)
+		"offer":
+			simple_board_offered.emit()
+
+
+## The equipped looks, as colours for the 3D table.
+static func table_style() -> Dictionary:
+	return Looks.style(Looks.sanitize(Save.get_value("looks", {}), Stats.saved_counters()))
+
+
+## Takes the board out of the screen being cleared, so it survives between hands.
+func _detach_board() -> void:
+	if _board != null and is_instance_valid(_board) and _board.get_parent() != null:
+		_board.get_parent().remove_child(_board)
+
+
+## Rebuilds the board after the Graphics setting changed, keeping the run as it is.
+func rebuild_board() -> void:
+	if _board != null and is_instance_valid(_board):
+		_detach_board()
+		_board.free()
+	_board = null
+	if run.phase == RunState.Phase.ROLL and not _busy:
+		_show_roll(false, false)
+
+
+## The board in use, for tests and tools.
+func board() -> DiceStage:
+	return _board
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_PREDELETE and _board != null and is_instance_valid(_board) and _board.get_parent() == null:
+		_board.free()
+
+
 # --- head ---------------------------------------------------------------
 
 func _refresh_head(animate_meter: bool = false) -> void:
@@ -127,7 +203,10 @@ func _refresh_head(animate_meter: bool = false) -> void:
 		_target_l.text = Str.TARGET % run.target()
 		_meter.set_value(run.table_score, animate_meter)
 		var t: int = mini(run.table + 1, n)
-		title_changed.emit((Str.DAILY_TABLE_OF if daily_key != "" else Str.TABLE_OF) % [t, n])
+		var fmt: String = Str.TABLE_OF
+		if daily_key != "":
+			fmt = Str.PRACTICE_TABLE_OF if practice else Str.DAILY_TABLE_OF
+		title_changed.emit(fmt % [t, n])
 	_hands.total = run.def.hands_per_table
 	_hands.filled = run.hands_left
 	_hands.accessibility_name = "%d %s" % [run.hands_left, Str.HANDS]
@@ -138,6 +217,8 @@ func _refresh_head(animate_meter: bool = false) -> void:
 func _refresh_charms() -> void:
 	Ui.clear(_charm_row)
 	_tiles.clear()
+	if _board != null:
+		_board.set_charms(run.charms)
 	for i: int in run.def.max_charms:
 		var c: CharmDef = run.charms[i] if i < run.charms.size() else null
 		var tile: CharmTile = CharmTile.make(c)
@@ -151,9 +232,12 @@ func _refresh_charms() -> void:
 
 # --- roll ---------------------------------------------------------------
 
-func _show_roll(after_score: bool) -> void:
+func _show_roll(after_score: bool, roll_in: bool = true) -> void:
+	_detach_board()
 	Ui.clear(_stage)
-	_dice.clear()
+	if _board == null:
+		_board = _make_board()
+	var flat: bool = _board is DiceStage2D
 	_charm_row.visible = true
 	_counter_row.visible = true
 	_refresh_charms()
@@ -161,10 +245,15 @@ func _show_roll(after_score: bool) -> void:
 	var felt_box: StyleBoxFlat = Ui.box(Look.FELT, 44)
 	felt_box.border_color = Look.FELT_EDGE
 	felt_box.set_border_width_all(10)
+	if not flat:
+		felt_box = Ui.box(Ui.BG, 44)
+		felt_box.set_content_margin_all(0)
+		felt.clip_children = CanvasItem.CLIP_CHILDREN_AND_DRAW
 	felt.add_theme_stylebox_override("panel", felt_box)
 	felt.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	var inside: VBoxContainer = Ui.vbox(12)
 	inside.alignment = BoxContainer.ALIGNMENT_CENTER
+	inside.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_coach = PanelContainer.new()
 	var bubble: StyleBoxFlat = Ui.box(Look.IVORY, 28)
 	bubble.content_margin_top = 10
@@ -189,21 +278,20 @@ func _show_roll(after_score: bool) -> void:
 	coach_row.add_child(got_it)
 	_coach.add_child(coach_row)
 	inside.add_child(_coach)
-	var row: HBoxContainer = Ui.hbox(4)
-	row.alignment = BoxContainer.ALIGNMENT_CENTER
-	for i: int in RunState.DICE:
-		var d: DieView = DieView.new()
-		d.index = i
-		d.accent = accent
-		d.custom_minimum_size = Vector2(Look.DIE_SIZE, Look.DIE_SIZE * 1.3)
-		d.tapped.connect(_on_die)
-		d.landed.connect(_on_landed)
-		row.add_child(d)
-		_dice.append(d)
-	inside.add_child(row)
-	_last_l = Ui.label("", Look.CAPTION, Ui.MUTED)
+	if flat:
+		inside.add_child(_board)
+	else:
+		felt.add_child(_board)
+		inside.alignment = BoxContainer.ALIGNMENT_BEGIN
+		var gap: Control = Ui.spacer()
+		gap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		inside.add_child(gap)
+	_last_l = Ui.label("", Look.CAPTION, Ui.MUTED if flat else Ui.TEXT)
+	_last_l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	inside.add_child(_last_l)
-	felt.add_child(Ui.margin(inside, 24))
+	var pad: MarginContainer = Ui.margin(inside, 24)
+	pad.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	felt.add_child(pad)
 	_banner = Ui.vbox(8)
 	_banner.alignment = BoxContainer.ALIGNMENT_CENTER
 	_banner.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -226,8 +314,10 @@ func _show_roll(after_score: bool) -> void:
 	if after_score and not run.last.is_empty():
 		_last_l.text = Str.LAST_RESULT % [run.last["title"], run.last["total"]]
 	_refresh_head()
-	_show_dice(true, true)
+	_show_dice(roll_in, roll_in)
 	_update_coach()
+	if _watch != null:
+		_watch.reset()
 
 
 func _make_readout() -> Button:
@@ -275,10 +365,11 @@ func _show_dice(tumble_free: bool, stagger: bool) -> void:
 	var scoring: Array[int] = p["dice"]
 	_landing = 0
 	var k: int = 0
-	for i: int in _dice.size():
+	for i: int in RunState.DICE:
 		var roll: bool = tumble_free and not run.held[i]
-		_dice[i].show_face(run.faces[i], run.held[i], scoring.has(i), roll, 0.04 * k if stagger else 0.0)
-		if _dice[i].is_tumbling():
+		_board.set_die_faces(i, run.die_faces[i])
+		_board.show_face(i, run.faces[i], run.held[i], scoring.has(i), roll, 0.04 * k if stagger else 0.0)
+		if _board.is_tumbling(i):
 			_landing += 1
 			k += 1
 	if _landing == 0:
@@ -324,9 +415,9 @@ func _update_readout() -> void:
 		_set_status(Str.MORE_TO_CLEAR % remaining, Ui.MUTED)
 	_readout.accessibility_name = "%s, %d × %s = %d. %s" % [p["title"], p["chips"], Str.num(float(p["mult"])), total, _status_l.text]
 	var scoring: Array[int] = p["dice"]
-	for i: int in _dice.size():
-		if not _dice[i].is_tumbling():
-			_dice[i].show_face(run.faces[i], run.held[i], scoring.has(i))
+	for i: int in RunState.DICE:
+		if not _board.is_tumbling(i):
+			_board.show_face(i, run.faces[i], run.held[i], scoring.has(i))
 
 
 func _set_status(text: String, color: Color) -> void:
@@ -348,10 +439,10 @@ func _refresh_buttons() -> void:
 	if _reroll == null:
 		return
 	_reroll.text = Str.REROLL_BTN % run.rerolls_left
-	_reroll.disabled = _busy or _landing > 0 or not _can_reroll()
-	_play.disabled = _busy or _landing > 0
-	for d: DieView in _dice:
-		d.disabled = _busy
+	_reroll.disabled = _busy or not _can_reroll()
+	_play.disabled = _busy
+	if _board != null:
+		_board.set_disabled(_busy)
 
 
 func _can_reroll() -> bool:
@@ -363,7 +454,7 @@ func _on_die(i: int) -> void:
 		return
 	run.toggle_hold(i)
 	Sfx.play("hold" if run.held[i] else "release")
-	Sfx.buzz(10)
+	Sfx.haptic("select")
 	_advance_tip(0)
 	_save()
 	_update_readout()
@@ -371,22 +462,31 @@ func _on_die(i: int) -> void:
 
 
 func _on_reroll() -> void:
-	if _busy or _landing > 0:
+	if _busy:
 		return
+	_land_now()
 	if not _can_reroll():
 		_reject(_reroll)
 		return
 	run.reroll()
-	Sfx.buzz(20)
+	rerolls_used += 1
+	Sfx.haptic("tick")
 	_advance_tip(1)
 	_save()
 	_refresh_head()
 	_show_dice(true, true)
 
 
+## Lands any dice still rolling, so a tap during a roll acts at once instead of waiting.
+func _land_now() -> void:
+	if _landing > 0 and _board != null:
+		_board.finish_motion()
+	_landing = 0
+
+
 func _reject(target: Control) -> void:
 	Sfx.play("bonk")
-	Sfx.buzz(30)
+	Sfx.haptic("error")
 	if target == null or Look.reduce_motion():
 		return
 	var x: float = target.position.x
@@ -400,8 +500,9 @@ func _reject(target: Control) -> void:
 # --- scoring --------------------------------------------------------------
 
 func _on_play() -> void:
-	if _busy or _landing > 0 or run.phase != RunState.Phase.ROLL:
+	if _busy or run.phase != RunState.Phase.ROLL:
 		return
+	_land_now()
 	var faces: Array[int] = run.faces.duplicate()
 	var steps: Dictionary = Breakdown.steps(faces, run.def, run.charms, {"hand_index": run.hand_index, "held": run.held_count()})
 	var score_before: int = run.table_score
@@ -410,6 +511,15 @@ func _on_play() -> void:
 	run.play_hand()
 	_earned = run.coins - coins_before
 	_advance_tip(2)
+	var used_star: bool = false
+	for d: Dictionary in steps["dice"]:
+		if faces[int(d["index"])] == Scorer.STAR:
+			used_star = true
+	progress.hand(int(steps["rank"]), int(steps["total"]), (steps["charms"] as Array).size(), used_star)
+	if run.phase == RunState.Phase.SHOP or run.phase == RunState.Phase.WON:
+		progress.table_beaten(run.table, run.table_score, run.hands_left, rerolls_used)
+	progress.store()
+	_show_notes()
 	if run.phase == RunState.Phase.WON or run.phase == RunState.Phase.OVER:
 		Save.clear_value("run")
 	else:
@@ -421,14 +531,15 @@ func _on_play() -> void:
 
 func _animate_score(steps: Dictionary, score_before: int, target: int) -> void:
 	var quiet: bool = Look.reduce_motion()
+	var cleared: bool = score_before + int(steps["total"]) >= target
 	_anim_chips = int(steps["base_chips"])
 	_anim_mult = float(steps["base_mult"])
 	_hand_l.text = str(steps["title"])
 	_total_l.text = "…"
 	_show_anim_numbers()
-	for i: int in _dice.size():
+	for i: int in RunState.DICE:
 		var is_scoring: bool = (steps["dice"] as Array).any(func(d: Dictionary) -> bool: return int(d["index"]) == i)
-		_dice[i].show_face(_dice[i].face, false, is_scoring)
+		_board.show_face(i, _board.face_of(i), false, is_scoring)
 	if not quiet:
 		Sfx.play("step", Look.step_pitch(0))
 	_tween = create_tween()
@@ -438,11 +549,11 @@ func _animate_score(steps: Dictionary, score_before: int, target: int) -> void:
 		_tween.tween_interval(Look.dur(0.11))
 		_tween.tween_callback(func() -> void:
 			_anim_chips += int(d["chips"])
-			_dice[int(d["index"])].bump("+%d" % int(d["chips"]))
+			_board.bump(int(d["index"]), "+%d" % int(d["chips"]))
 			_show_anim_numbers()
 			if not quiet:
 				Sfx.play("step", pitch)
-			Sfx.buzz(8))
+			Sfx.haptic("tick"))
 		k += 1
 	for c: Dictionary in steps["charms"]:
 		var pitch: float = Look.step_pitch(k)
@@ -451,12 +562,13 @@ func _animate_score(steps: Dictionary, score_before: int, target: int) -> void:
 			var idx: int = int(c["index"])
 			if idx < _tiles.size():
 				_tiles[idx].pulse()
+			_board.charm_fired(idx)
 			_anim_chips = int(c["chips"])
 			_anim_mult = float(c["mult"])
 			_show_anim_numbers()
 			if not quiet:
 				Sfx.play("step", pitch)
-			Sfx.buzz(8))
+			Sfx.haptic("tick"))
 		k += 1
 	var chord_root: float = Look.step_pitch(mini(k, 5)) * 0.5
 	_tween.tween_interval(Look.dur(0.12))
@@ -466,7 +578,8 @@ func _animate_score(steps: Dictionary, score_before: int, target: int) -> void:
 		_show_anim_numbers()
 		_total_l.text = str(steps["total"])
 		Sfx.chord(chord_root)
-		Sfx.buzz(40)
+		Sfx.haptic("success" if cleared else "thud")
+		_board.hand_scored(int(steps["total"]), int(steps["rank"]), cleared)
 		_score_l.text = Str.SCORE % (score_before + int(steps["total"]))
 		_meter.set_value(mini(score_before + int(steps["total"]), target), true)
 		_readout.accessibility_name = "%s, %d" % [steps["title"], steps["total"]])
@@ -494,7 +607,6 @@ func _after_score() -> void:
 
 func _show_cleared_banner() -> void:
 	Sfx.play("coin")
-	Sfx.buzz(60)
 	_track.cleared = run.table
 	Ui.clear(_banner)
 	var plate: PanelContainer = Ui.panel(Look.FELT_EDGE)
@@ -530,6 +642,8 @@ func _input(event: InputEvent) -> void:
 		press = (event as InputEventKey).pressed and not (event as InputEventKey).echo
 	if press:
 		get_viewport().set_input_as_handled()
+		if _board is DiceStage3D:
+			(_board as DiceStage3D).skip_effects()
 		# A step may start the next tween, so keep skipping until nothing is left.
 		for guard: int in 4:
 			if _tween == null or not _tween.is_valid():
@@ -543,11 +657,11 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		return
 	if key.keycode == KEY_H or key.keycode == KEY_QUESTION:
 		help_requested.emit()
-	elif run.phase == RunState.Phase.ROLL and not _dice.is_empty() and key.keycode >= KEY_1 and key.keycode <= KEY_5:
+	elif run.phase == RunState.Phase.ROLL and _board != null and key.keycode >= KEY_1 and key.keycode <= KEY_5:
 		_on_die(key.keycode - KEY_1)
-	elif run.phase == RunState.Phase.ROLL and not _dice.is_empty() and key.keycode == KEY_R:
+	elif run.phase == RunState.Phase.ROLL and _board != null and key.keycode == KEY_R:
 		_on_reroll()
-	elif run.phase == RunState.Phase.ROLL and not _dice.is_empty() and key.keycode == KEY_S:
+	elif run.phase == RunState.Phase.ROLL and _board != null and key.keycode == KEY_S:
 		_on_play()
 	else:
 		return
@@ -561,6 +675,8 @@ func _update_coach() -> void:
 		return
 	var step: int = int(Save.get_value("tip_step", 0))
 	_coach.visible = step < TIP_DONE and run.phase == RunState.Phase.ROLL
+	if _board != null:
+		_board.set_hint(_coach.visible and step == 0)
 	match step:
 		0:
 			_coach_l.text = Str.TIP_HOLD
@@ -589,8 +705,16 @@ func _advance_tip(from: int) -> void:
 # --- shop ---------------------------------------------------------------
 
 func _show_shop() -> void:
+	_detach_board()
 	Ui.clear(_stage)
-	_dice.clear()
+	var fresh: Array[String] = []
+	for c: CharmDef in run.offers:
+		if not _seen_offers.has(c.id):
+			_seen_offers[c.id] = true
+			fresh.append(c.id)
+	if not fresh.is_empty():
+		progress.saw_charms(fresh)
+		progress.store()
 	_reroll = null
 	_play = null
 	_hand_l = null
@@ -653,6 +777,9 @@ func _show_shop() -> void:
 	var star: Button = Ui.button(Str.STAR_FACE % run.def.star_face_price, func() -> void:
 		var d: int = run.buy_star_face()
 		if d >= 0:
+			progress.star_face()
+			progress.store()
+			_show_notes()
 			Sfx.play("coin")
 			_shop_note = Str.STAR_ADDED % (d + 1)
 			_save()
@@ -676,6 +803,8 @@ func _show_shop() -> void:
 	_stage.add_child(scroll)
 	var next: Button = Ui.button(Str.NEXT_TABLE % run.target(), func() -> void:
 		run.leave_shop()
+		rerolls_used = 0
+		_seen_offers.clear()
 		_shop_note = ""
 		_sell_pick = -1
 		_save()
@@ -713,8 +842,11 @@ func _offer_card(list: VBoxContainer, i: int) -> Button:
 	var idx: int = i
 	var b: Button = Ui.button(label, func() -> void:
 		if run.buy(idx):
+			progress.bought_charm(run.charms.size())
+			progress.store()
+			_show_notes()
 			Sfx.play("coin")
-			Sfx.buzz(20)
+			Sfx.haptic("thud")
 			_shop_note = ""
 			_save()
 		else:
@@ -748,7 +880,47 @@ func _owned_row() -> HBoxContainer:
 # --- end -----------------------------------------------------------------
 
 func _save() -> void:
-	Save.set_value("run", {"snap": RunSnapshot.to_dict(run), "daily": daily_key})
+	Save.set_value("run", {"snap": RunSnapshot.to_dict(run), "daily": daily_key, "practice": practice, "rerolls_used": rerolls_used})
+
+
+## Shows what play just earned (a finished goal, a new look, an award) in a short toast.
+func _show_notes() -> void:
+	var notes: Array[Dictionary] = progress.take_notes()
+	if notes.is_empty():
+		return
+	run_notes.append_array(notes)
+	var lines: Array[String] = []
+	for n: Dictionary in notes:
+		lines.append(Str.note_line(n))
+	Sfx.play("good")
+	_show_toast("\n".join(lines))
+
+
+func _show_toast(text: String) -> void:
+	if _toast != null and is_instance_valid(_toast):
+		_toast.queue_free()
+	_toast = Ui.panel(Ui.PANEL_HI)
+	_toast.top_level = true
+	_toast.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var w: float = minf(size.x, 900.0)
+	var l: Label = Ui.label(text, Look.CAPTION, Ui.GOOD)
+	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	# A top-level panel gets no width from a parent, so the label needs its own.
+	l.custom_minimum_size = Vector2(w - Ui.PAD * 1.5, 0)
+	_toast.add_child(l)
+	_toast.accessibility_live = DisplayServer.LIVE_POLITE
+	add_child(_toast)
+	_toast.custom_minimum_size = Vector2(w, 0)
+	_toast.reset_size()
+	_toast.global_position = global_position + Vector2((size.x - w) * 0.5, 4.0)
+	var toast: PanelContainer = _toast
+	var t: Tween = create_tween()
+	if not Look.reduce_motion():
+		toast.modulate.a = 0.0
+		t.tween_property(toast, "modulate:a", 1.0, Look.FAST)
+	t.tween_interval(2.6)
+	t.tween_property(toast, "modulate:a", 0.0, Look.BASE)
+	t.tween_callback(toast.queue_free)
 
 
 func _finish() -> void:
@@ -761,20 +933,37 @@ func _finish() -> void:
 		Save.set_value("best_table", cleared)
 	if run.best_hand > best_hand:
 		Save.set_value("best_hand", run.best_hand)
-	if daily_key != "":
-		var all: Dictionary = Save.get_value("daily", {})
-		var prev: Dictionary = all.get(daily_key, {})
-		Save.set_value("daily", {daily_key: {
-			"table": maxi(cleared, int(prev.get("table", 0))),
-			"hand": maxi(run.best_hand, int(prev.get("hand", 0))),
-		}})
+	var scored_daily: bool = daily_key != "" and not practice
+	if scored_daily:
+		var all: Dictionary = (Save.get_value("daily", {}) as Dictionary).duplicate()
+		if all.has(daily_key):
+			scored_daily = false
+		else:
+			all[daily_key] = {"table": cleared, "hand": run.best_hand, "won": won}
+			Save.set_value("daily", DailyRecord.trim(all))
 	Save.clear_value("run")
 	var names: Array[String] = []
+	var ids: Array[String] = []
 	for c: CharmDef in run.charms:
 		names.append(c.title)
+		ids.append(c.id)
+	var first_run: bool = not bool(Save.get_value("first_run_done", false))
+	var looks_before: Dictionary = Looks.next_unlock(progress.stats.counters())
+	var books: Dictionary = progress.run_finished({
+		"table": cleared, "won": won, "daily": daily_key != "", "practice": not scored_daily,
+		"seed": run.seed, "date": daily_key if daily_key != "" else progress.today,
+		"best_hand": run.best_hand, "charms": ids,
+	})
+	progress.store()
+	run_notes.append_array(progress.take_notes())
+	Save.set_value("first_run_done", true)
 	result = {
 		"won": won, "table": cleared, "tables": run.def.targets.size(), "best_hand": run.best_hand,
 		"charms": ", ".join(names), "seed": run.seed, "new_best": new_best, "daily": daily_key != "",
+		"daily_key": daily_key, "scored_daily": scored_daily, "practice": daily_key != "" and not scored_daily,
+		"new_table": bool(books.get("new_table", false)), "new_hand": run.best_hand > best_hand,
+		"new_daily": bool(books.get("new_daily", false)), "streak": books.get("streak", {}),
+		"first_run": first_run, "notes": run_notes.duplicate(), "next_look": looks_before,
 	}
 	var text: String = "%s\n%s" % [Str.CLEARED_OF % [cleared, run.def.targets.size()], Str.BEST_HAND % run.best_hand]
 	finished.emit(won, 0, text)

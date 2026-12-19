@@ -9,7 +9,7 @@ Everything needed to pick up Lucky Rolls as its own project, without reading the
 | Game | Lucky Rolls |
 | Type | Standalone Android app, portrait |
 | Package | `com.redbrickdev.luckyrolls` |
-| Version | 1.0.0 (version code 1) |
+| Version | 1.2.0 (version code 3) |
 | Engine | Godot 4.6.3 stable, GDScript, Compatibility renderer |
 | Tests | GUT 9.6.1, kept in `addons/gut` |
 | Code | [nikhil914/lucky-rolls](https://github.com/nikhil914/lucky-rolls), split out of [`apps/lucky_rolls/`](https://github.com/nikhil914/rolling-towers/tree/main/apps/lucky_rolls) in [nikhil914/rolling-towers](https://github.com/nikhil914/rolling-towers) with its history |
@@ -31,6 +31,24 @@ Roguelite dice scoring. Roll five dice, hold some, reroll the rest, and score a 
 - Twelve charms, for example Pair Pals (+4 mult on a pair or better), Sixth Sense (each scoring 6 gives +12 chips), Ladder (x1.5 on straights), Spare Hand (+1 reroll).
 - Twist: Loaded die in the shop turns one face into a star face that counts as any value.
 - Seeded run; the seed shows on the results screen.
+- Daily run: one seed per local date. The first finish of the day is the scored one; later runs and the last 7 dailies are practice.
+
+### Around the runs (1.2.0)
+
+- Forgiving daily streak (`rules/streak.gd`): finishing the daily, won or lost, counts the day. Two freezes at most cover missed days on their own; one comes back every 7 days played. Best streak and days played never reset.
+- Daily goals (`rules/daily_goals.gd`): three a day from a pool of 13, picked from the date, one free swap. All three done gives one look point.
+- Looks (`rules/looks.gd`): 10 earnable table styles (dice, pips, felt, rail), each unlocked by a stated play count, never bought or random.
+- Awards (`rules/achievements.gd`): 18 awards with up to three tiers, read from stats counters.
+- Stats (`rules/stats.gd`): counters, best score per table, the last 20 runs with seeds, and the charm book.
+- `rules/progress.gd` ties these together; the table reports events and shows earned notes as a toast.
+
+### The 3D table (1.2.0)
+
+- `view/dice_stage.gd` is what the table needs from a dice drawer. `view/dice_stage_3d.gd` draws the 3D table in a SubViewport (orthographic camera at 52°, one sun with shadows on High only, blob shadows, felt, rail, charm shelf). `view/dice_stage_2d.gd` keeps the 1.1.0 flat dice, used by **Graphics: Simple board**.
+- Dice only animate toward the faces the rules rolled: the tumble ends on `MeshKit.face_up(slot)` for the rolled face.
+- `view/mesh_kit.gd` builds every mesh in code (rounded boxes, dice with recessed pips and raised stars, charm tokens), cached and shared.
+- `view/effects_clock.gd` gives hit stop without touching `Engine.time_scale`; `view/shake.gd` is trauma shake; `kit/sfx.gd` has named haptic patterns.
+- `view/quality_watch.gd` steps Auto down (High, Balanced, Saver) when P90 frame time stays over 20 ms for 3 s, and offers the simple board once if Saver stays over 33 ms. Menus run at 30 fps, play at 60.
 
 ### Content
 
@@ -48,10 +66,10 @@ All paths are relative to the repository root.
 | `export_presets.cfg` | One Android preset. Package `com.redbrickdev.luckyrolls`, arm64-v8a and armeabi-v7a, no Gradle build, app data backup off. Exports exclude `tests/*`, `tools/*`, `addons/*` |
 | `main.tscn`, `main.gd` | Entry scene. `main.gd` extends `Shell` (`kit/shell.gd`) and plugs in the title, levels and game view |
 | `rules/` | Game rules, no Node dependencies: `charm_def.gd` (CharmDef), `hand_def.gd` (HandDef), `run_def.gd` (RunDef), `run_state.gd` (RunState), `scorer.gd` (Scorer) |
-| `view/` | Thin views that draw rules state and forward input: `lucky_view.gd`, `die_view.gd` |
+| `view/` | Thin views that draw rules state and forward input: `lucky_view.gd`, the dice stages, `mesh_kit.gd`, `title_die.gd` |
 | `data/` | Balance: `run.tres` (RunDef, written by `tools/make_data.gd`) |
 | `tools/` | `make_data.gd` regenerates the balance data. Run with `godot --headless --path . -s res://tools/make_data.gd`. The tuning tables live at the top of that script. `test.sh`, `build_apk.sh` and `shot.sh` (+ `shot.gd`) run the tests, export the APK and take screenshots |
-| `tests/unit/` | GUT tests: `test_scorer.gd` (10 tests), `test_run_state.gd` (10 tests) |
+| `tests/unit/` | GUT tests (83 in 1.2.0): rules, streak, goals, stats, awards and looks, progress and save migration, feel and quality, the 3D stage |
 | `kit/` | Shell shared with the other small games, first copied from [`apps/_kit/`](https://github.com/nikhil914/rolling-towers/tree/main/apps/_kit) in rolling-towers and now kept here: `save.gd` (JSON save in `user://save.json`), `sfx.gd` (synthesised tones and haptics), `shell.gd` (title, level grid, settings, results, Android back), `ui.gd`, `star_row.gd`, Fredoka font and its OFL licence |
 | `icon/` | `icon_192.png`, adaptive `foreground.png` and `background.png` (432x432) |
 
@@ -72,7 +90,24 @@ tools/test.sh                # GUT suite + 600-frame headless boot, fails on any
 tools/build_apk.sh           # unsigned release APK at build/lucky_rolls-unsigned.apk
 tools/build_apk.sh debug     # debug export (needs GODOT_ANDROID_KEYSTORE_DEBUG_* set)
 tools/shot.sh out.png 1      # screenshot of level 1 under xvfb; taps are window coords (540x960)
+tools/states.sh out/ table held results looks   # screenshots of set states (RES=1080x1920 for full size)
+tools/perf.sh                # draw calls and triangles for three table states (GFX=saver etc.)
 ```
+
+### Settings and save keys added in 1.2.0
+
+| Key | What | Default |
+|---|---|---|
+| `graphics` | auto, high, balanced, saver, simple | auto |
+| `auto_level` | where Auto settled last time | high |
+| `shake` | off, low, full | full |
+| `simple_offer` | the simple board offer: asked, yes, no | not set |
+| `looks` | equipped look per slot | the starters |
+| `stats`, `streak`, `goals` | see Around the runs | empty |
+| `first_run_done`, `last_open` | first-run flow and the welcome back line | not set |
+| `perf_overlay` | debug builds: fps, draws and triangles (tap the version in Settings five times) | off |
+
+The `daily` key now keeps scored results for 60 days instead of one. A 1.1 save loads unchanged and its best table and best hand seed the new stats.
 
 `build_apk.sh` needs the Godot 4.6.3 Android export templates and `ANDROID_HOME` pointing at an SDK with build-tools (only `zipalign` and `apksigner` are used, for signing afterwards).
 
