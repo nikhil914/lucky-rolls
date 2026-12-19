@@ -1,0 +1,925 @@
+class_name DiceStage3D
+extends DiceStage
+## The table in 3D: a felt dice table under a warm sun, five chunky dice, a wooden rail at
+## the front where held dice rest and a shelf of charm tokens at the back, seen through a
+## fixed orthographic camera.
+##
+## Built for the GL Compatibility renderer: one sun (shadows on High only, from the table
+## itself), blob shadows under the dice, vertex colours so a few materials serve every
+## piece, and pooled effects. The rules pick every face; the dice only tumble toward it.
+
+const PITCH: float = 52.0
+const SPACING: float = 1.36
+const FREE_Z: float = -0.2
+const HELD_Z: float = 1.3
+const RAIL_TOP: float = 0.09
+const SHELF_Z: float = -2.62
+const SHELF_TOP: float = 0.38
+const TOKEN_TILT: float = -0.6
+const TUMBLE_TIME: float = 0.62
+const SLIDE_TIME: float = 0.17
+const HOP_TIME: float = 0.24
+const FLOAT_TIME: float = 0.6
+const PUSH_TIME: float = 0.45
+const CHIPS: int = 48
+const LABELS: int = 8
+## Scene bounds used to fit the camera: table, frame and shelf.
+const BOUNDS: AABB = AABB(Vector3(-4.2, -0.3, -3.05), Vector3(8.4, 1.75, 5.85))
+const LEVELS: Dictionary = {
+	"high": {"shadows": true, "msaa": Viewport.MSAA_2X, "scale": 1.0, "chips": 1.0, "idle": true},
+	"balanced": {"shadows": false, "msaa": Viewport.MSAA_2X, "scale": 0.85, "chips": 0.7, "idle": true},
+	"saver": {"shadows": false, "msaa": Viewport.MSAA_DISABLED, "scale": 0.7, "chips": 0.4, "idle": false},
+}
+
+const BLOB_SHADER: String = """
+shader_type spatial;
+render_mode unshaded, blend_mix, depth_draw_never, cull_disabled, shadows_disabled;
+void fragment() {
+	float r = length(UV - vec2(0.5)) * 2.0;
+	ALBEDO = vec3(0.0);
+	ALPHA = (1.0 - smoothstep(0.25, 1.0, r)) * 0.5 * COLOR.a;
+}
+"""
+
+const GLOW_SHADER: String = """
+shader_type spatial;
+render_mode unshaded, blend_add, depth_draw_never, cull_disabled, shadows_disabled;
+void fragment() {
+	float r = length(UV - vec2(0.5)) * 2.0;
+	float a = 1.0 - smoothstep(0.0, 1.0, r);
+	ALBEDO = COLOR.rgb * a * a * 0.6;
+}
+"""
+
+## Lit like the rest, but pips and stars on faces that do not point up fade toward the
+## body colour, so the face that counts is the one that reads.
+const DICE_SHADER: String = """
+shader_type spatial;
+uniform vec3 body = vec3(0.95);
+uniform float rough = 0.6;
+uniform float spec = 0.45;
+void fragment() {
+	vec3 wn = normalize((INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz);
+	float up = smoothstep(0.6, 0.9, wn.y);
+	ALBEDO = mix(COLOR.rgb, body, UV.x * (1.0 - up) * 0.62);
+	ROUGHNESS = rough;
+	SPECULAR = spec;
+	RIM = 0.3;
+	RIM_TINT = 0.5;
+}
+"""
+
+const FLOOR_SHADER: String = """
+shader_type spatial;
+render_mode unshaded, cull_disabled, shadows_disabled;
+uniform vec3 lamp : source_color;
+uniform vec3 dark : source_color;
+void fragment() {
+	float r = length(UV - vec2(0.5, 0.48)) * 2.0;
+	ALBEDO = mix(lamp, dark, smoothstep(0.08, 0.62, r));
+}
+"""
+
+var clock: EffectsClock = EffectsClock.new()
+var shake: Shake = Shake.new()
+## Set by the view from the Graphics setting: high, balanced or saver.
+var quality: String = "high"
+var look_style: Dictionary = Looks.style(Looks.default_equipped())
+
+var _container: SubViewportContainer
+var _vp: SubViewport
+var _world: Node3D
+var _cam: Camera3D
+var _sun: DirectionalLight3D
+var _env: Environment
+var _overlay: Control
+var _felt: MeshInstance3D
+var _wood: MeshInstance3D
+var _floor: MeshInstance3D
+var _dice_mat: ShaderMaterial
+var _felt_mat: StandardMaterial3D
+var _wood_mat: StandardMaterial3D
+var _floor_mat: ShaderMaterial
+var _blob_mat: ShaderMaterial
+var _glow_mat: ShaderMaterial
+var _dice: Array[Dictionary] = []
+var _tokens: Array[Dictionary] = []
+var _buttons: Array[Button] = []
+var _chips: MultiMeshInstance3D
+var _chip_state: Array[Dictionary] = []
+var _labels: Array[Dictionary] = []
+var _rng: RandomNumberGenerator = RandomNumberGenerator.new()
+var _rolls: int = 0
+var _disabled: bool = false
+var _hint: bool = false
+var _push_t: float = -1.0
+var _push_amount: float = 0.0
+var _cam_size: float = 10.0
+var _cam_home: Vector3 = Vector3.ZERO
+var _fitted: Vector2 = Vector2.ZERO
+
+
+func _init() -> void:
+	_rng.seed = 7
+	for i: int in LABELS:
+		_labels.append({"t": -1.0, "text": "", "die": 0})
+
+
+func _ready() -> void:
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	clip_contents = true
+	_container = SubViewportContainer.new()
+	_container.stretch = true
+	_container.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_container.set_anchors_preset(Control.PRESET_FULL_RECT)
+	add_child(_container)
+	_vp = SubViewport.new()
+	_vp.own_world_3d = true
+	_vp.transparent_bg = false
+	_vp.handle_input_locally = false
+	_vp.render_target_update_mode = SubViewport.UPDATE_WHEN_VISIBLE
+	_container.add_child(_vp)
+	_world = Node3D.new()
+	_vp.add_child(_world)
+	_overlay = Control.new()
+	_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_overlay.draw.connect(_draw_overlay)
+	add_child(_overlay)
+	_make_materials()
+	_build_world()
+	_build_dice()
+	_build_tokens()
+	_build_chips()
+	for i: int in count:
+		var b: Button = Button.new()
+		b.flat = true
+		b.focus_mode = Control.FOCUS_ALL
+		for state: String in ["normal", "hover", "pressed", "hover_pressed", "focus", "disabled"]:
+			b.add_theme_stylebox_override(state, StyleBoxEmpty.new())
+		var idx: int = i
+		b.pressed.connect(func() -> void: tapped.emit(idx))
+		b.focus_entered.connect(_overlay.queue_redraw)
+		b.focus_exited.connect(_overlay.queue_redraw)
+		add_child(b)
+		_buttons.append(b)
+	apply_quality(quality)
+	apply_look(look_style)
+	resized.connect(_fit)
+	_fit()
+
+
+# Building the scene
+
+func _make_materials() -> void:
+	_dice_mat = _shader(DICE_SHADER)
+	_felt_mat = StandardMaterial3D.new()
+	_felt_mat.vertex_color_use_as_albedo = true
+	_felt_mat.roughness = 0.95
+	_felt_mat.metallic_specular = 0.2
+	_wood_mat = StandardMaterial3D.new()
+	_wood_mat.vertex_color_use_as_albedo = true
+	_wood_mat.roughness = 0.7
+	_wood_mat.metallic_specular = 0.35
+	_wood_mat.rim_enabled = true
+	_wood_mat.rim = 0.2
+	_wood_mat.rim_tint = 0.5
+	_floor_mat = _shader(FLOOR_SHADER)
+	_blob_mat = _shader(BLOB_SHADER)
+	_blob_mat.render_priority = -1
+	_glow_mat = _shader(GLOW_SHADER)
+
+
+static func _shader(code: String) -> ShaderMaterial:
+	var sh: Shader = Shader.new()
+	sh.code = code
+	var m: ShaderMaterial = ShaderMaterial.new()
+	m.shader = sh
+	return m
+
+
+func _build_world() -> void:
+	_env = Environment.new()
+	_env.background_mode = Environment.BG_COLOR
+	_env.background_color = Ui.BG
+	_env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	_env.ambient_light_color = Color("#d9cdb8")
+	_env.ambient_light_energy = 0.42
+	_env.tonemap_mode = Environment.TONE_MAPPER_LINEAR
+	var we: WorldEnvironment = WorldEnvironment.new()
+	we.environment = _env
+	_world.add_child(we)
+	_sun = DirectionalLight3D.new()
+	_sun.rotation_degrees = Vector3(-50.0, -35.0, 0.0)
+	_sun.light_color = Color("#ffe6c2")
+	_sun.light_energy = 0.85
+	_sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+	_sun.directional_shadow_max_distance = 30.0
+	_sun.shadow_opacity = 0.7
+	_sun.shadow_blur = 1.5
+	_world.add_child(_sun)
+	_cam = Camera3D.new()
+	_cam.projection = Camera3D.PROJECTION_ORTHOGONAL
+	_cam.keep_aspect = Camera3D.KEEP_WIDTH
+	_cam.near = 0.05
+	_cam.far = 80.0
+	_cam.rotation_degrees = Vector3(-PITCH, 0.0, 0.0)
+	_cam.current = true
+	_world.add_child(_cam)
+	_floor = MeshInstance3D.new()
+	_floor.mesh = MeshKit.flat_quad(44.0)
+	_floor.material_override = _floor_mat
+	_floor.position = Vector3(0.0, -0.31, 0.0)
+	_floor.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_world.add_child(_floor)
+	_felt = MeshInstance3D.new()
+	_felt.material_override = _felt_mat
+	_felt.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_world.add_child(_felt)
+	_wood = MeshInstance3D.new()
+	_wood.material_override = _wood_mat
+	_world.add_child(_wood)
+
+
+func _build_wood(rail: Color) -> ArrayMesh:
+	var st: SurfaceTool = SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var frame: Color = rail.darkened(0.3)
+	var box: Callable = func(size: Vector3, at: Vector3, color: Color, bevel: float) -> void:
+		MeshKit.add_rounded_box(st, Transform3D(Basis.IDENTITY, at), size, bevel, color, 2)
+	box.call(Vector3(8.4, 0.44, 0.34), Vector3(0.0, -0.04, 2.55), frame, 0.12)
+	box.call(Vector3(8.4, 0.44, 0.34), Vector3(0.0, -0.04, -2.2), frame, 0.12)
+	box.call(Vector3(0.34, 0.44, 5.09), Vector3(-4.03, -0.04, 0.175), frame, 0.12)
+	box.call(Vector3(0.34, 0.44, 5.09), Vector3(4.03, -0.04, 0.175), frame, 0.12)
+	# The rail: a low wooden ledge with a lip, where held dice wait.
+	box.call(Vector3(7.3, RAIL_TOP + 0.02, 0.84), Vector3(0.0, RAIL_TOP * 0.5 - 0.01, HELD_Z), rail.darkened(0.12), 0.04)
+	box.call(Vector3(7.3, 0.08, 0.09), Vector3(0.0, RAIL_TOP + 0.03, HELD_Z + 0.44), rail, 0.035)
+	box.call(Vector3(7.3, 0.08, 0.09), Vector3(0.0, RAIL_TOP + 0.03, HELD_Z - 0.44), rail, 0.035)
+	# The charm shelf behind the table.
+	box.call(Vector3(7.8, 0.7, 0.62), Vector3(0.0, SHELF_TOP - 0.35, SHELF_Z), rail.darkened(0.15), 0.1)
+	return st.commit()
+
+
+func _build_dice() -> void:
+	for i: int in count:
+		var mi: MeshInstance3D = MeshInstance3D.new()
+		mi.material_override = _dice_mat
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_world.add_child(mi)
+		var blob: MeshInstance3D = MeshInstance3D.new()
+		blob.mesh = MeshKit.flat_quad(1.0)
+		blob.material_override = _blob_mat
+		blob.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_world.add_child(blob)
+		var glow: MeshInstance3D = MeshInstance3D.new()
+		glow.mesh = _glow_mesh(accent)
+		glow.material_override = _glow_mat
+		glow.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		glow.visible = false
+		_world.add_child(glow)
+		var rest: Vector3 = _rest(i, false)
+		_dice.append({
+			"mi": mi, "blob": blob, "glow": glow,
+			"faces": PackedInt32Array([1, 2, 3, 4, 5, 6]), "face": 1, "shown": 0,
+			"held": false, "scoring": false,
+			"pos": rest, "rot": Quaternion.IDENTITY,
+			"tumble": -1.0, "delay": 0.0, "from": rest, "to": rest, "from_q": Quaternion.IDENTITY,
+			"to_q": Quaternion.IDENTITY, "axis": Vector3.RIGHT, "spins": 2.0, "bounces": 3,
+			"bounced": 0, "slide": -1.0, "slide_from": rest, "hop": -1.0, "squash": 0.0,
+			"lit": 0.0,
+		})
+		_set_mesh(i)
+
+
+func _glow_mesh(color: Color) -> ArrayMesh:
+	var st: SurfaceTool = SurfaceTool.new()
+	st.create_from(MeshKit.flat_quad(1.0), 0)
+	var arrays: Array = st.commit_to_arrays()
+	var cols: PackedColorArray = []
+	for k: int in (arrays[Mesh.ARRAY_VERTEX] as PackedVector3Array).size():
+		cols.append(color)
+	arrays[Mesh.ARRAY_COLOR] = cols
+	var m: ArrayMesh = ArrayMesh.new()
+	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	return m
+
+
+func _build_tokens() -> void:
+	for i: int in 5:
+		var mi: MeshInstance3D = MeshInstance3D.new()
+		mi.material_override = _dice_mat
+		_world.add_child(mi)
+		var halo: MeshInstance3D = MeshInstance3D.new()
+		halo.material_override = _glow_mat
+		halo.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		halo.visible = false
+		_world.add_child(halo)
+		_tokens.append({"mi": mi, "halo": halo, "kind": -1, "fire": -1.0, "empty": true})
+	set_charms([] as Array[CharmDef])
+
+
+func _build_chips() -> void:
+	var mm: MultiMesh = MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_colors = true
+	mm.mesh = MeshKit.chamfer_cylinder(0.16, 0.05, 0.015, Color.WHITE, 14)
+	mm.instance_count = CHIPS
+	mm.visible_instance_count = 0
+	_chips = MultiMeshInstance3D.new()
+	_chips.multimesh = mm
+	_chips.material_override = _dice_mat
+	_chips.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_world.add_child(_chips)
+	for k: int in CHIPS:
+		_chip_state.append({"t": -1.0, "p": Vector3.ZERO, "v": Vector3.ZERO, "spin": Vector3.ZERO, "r": Basis.IDENTITY})
+
+
+# Settings
+
+func apply_quality(level: String) -> void:
+	quality = level if LEVELS.has(level) else "high"
+	if _vp == null:
+		return
+	var q: Dictionary = LEVELS[quality]
+	_sun.shadow_enabled = bool(q["shadows"])
+	_vp.msaa_3d = q["msaa"]
+	# Compatibility in 4.6 honours scaling_3d_scale with the bilinear mode.
+	_vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
+	_vp.scaling_3d_scale = float(q["scale"])
+
+
+func apply_look(style: Dictionary) -> void:
+	look_style = style
+	if _felt == null:
+		return
+	var felt: Color = style.get("felt", Color("#1f4a42"))
+	_felt.mesh = MeshKit.rounded_box(Vector3(7.9, 0.24, 4.6), 0.08, felt, 2)
+	_felt.position = Vector3(0.0, -0.12, 0.175)
+	_wood.mesh = _build_wood(style.get("rail", Color("#8f5f33")))
+	var gloss: bool = bool(style.get("gloss", false))
+	_dice_mat.set_shader_parameter("rough", 0.3 if gloss else 0.6)
+	_dice_mat.set_shader_parameter("spec", 0.62 if gloss else 0.45)
+	var body: Color = style.get("dice", Look.IVORY)
+	_dice_mat.set_shader_parameter("body", Vector3(body.r, body.g, body.b))
+	_floor_mat.set_shader_parameter("lamp", felt.darkened(0.45).lerp(Color("#3a2f22"), 0.35))
+	_floor_mat.set_shader_parameter("dark", Ui.BG)
+	_env.ambient_light_color = Color("#d9cdb8").lerp(felt.lightened(0.4), 0.15)
+	for i: int in _dice.size():
+		_set_mesh(i)
+
+
+func _set_mesh(i: int) -> void:
+	var d: Dictionary = _dice[i]
+	var mi: MeshInstance3D = d["mi"]
+	var body: Color = look_style.get("dice", Look.IVORY)
+	var pip: Color = look_style.get("pips", Look.PIP)
+	mi.mesh = MeshKit.die(d["faces"], body, pip, Look.CHIPS.darkened(0.1), float(look_style.get("grain", 0.0)))
+
+
+# The stage interface
+
+func set_die_faces(i: int, faces: PackedInt32Array) -> void:
+	var d: Dictionary = _dice[i]
+	if d["faces"] != faces:
+		d["faces"] = faces.duplicate()
+		_set_mesh(i)
+
+
+func show_face(i: int, f: int, held: bool, scoring: bool, tumble: bool = false, delay: float = 0.0) -> void:
+	var d: Dictionary = _dice[i]
+	var was_held: bool = d["held"]
+	d["face"] = f
+	d["scoring"] = scoring
+	d["held"] = held
+	var calm: bool = Look.reduce_motion()
+	if held != was_held:
+		if calm:
+			d["pos"] = _rest(i, held)
+			d["slide"] = -1.0
+		elif float(d["tumble"]) < 0.0:
+			d["slide_from"] = d["pos"]
+			d["slide"] = 0.0
+	if tumble and not calm:
+		_rolls += 1
+		_rng.seed = hash([i, f, _rolls])
+		d["jitter"] = Vector3(_rng.randf_range(-0.07, 0.07), 0.0, _rng.randf_range(-0.08, 0.08))
+		var to: Vector3 = _rest(i, held) + (d["jitter"] as Vector3)
+		d["from"] = Vector3(to.x + _rng.randf_range(-0.5, 0.5), 1.7, -1.7)
+		d["to"] = to
+		d["from_q"] = d["rot"]
+		d["to_q"] = MeshKit.face_up(MeshKit.slot_of(d["faces"], f), _rng.randf_range(-0.15, 0.15))
+		d["axis"] = Vector3(_rng.randf_range(-1.0, 1.0), _rng.randf_range(-0.3, 0.3), _rng.randf_range(-1.0, 1.0)).normalized()
+		d["spins"] = float(_rng.randi_range(2, 3))
+		d["bounces"] = _rng.randi_range(3, 5)
+		d["bounced"] = 0
+		d["tumble"] = 0.0
+		d["delay"] = delay
+		d["shown"] = f
+		d["slide"] = -1.0
+	elif float(d["tumble"]) < 0.0 and int(d["shown"]) != f:
+		_rng.seed = hash([i, f, _rolls, 1])
+		d["rot"] = MeshKit.face_up(MeshKit.slot_of(d["faces"], f), _rng.randf_range(-0.15, 0.15))
+		d["shown"] = f
+		if float(d["slide"]) < 0.0:
+			d["pos"] = _rest(i, held)
+	elif tumble and calm:
+		d["tumble"] = -1.0
+		d["pos"] = _rest(i, held)
+	elif float(d["tumble"]) >= 0.0:
+		# Told something new mid-tumble: keep tumbling, but toward the new spot and face.
+		d["to"] = _rest(i, held) + (d.get("jitter", Vector3.ZERO) as Vector3)
+		if int(d["shown"]) != f:
+			d["to_q"] = MeshKit.face_up(MeshKit.slot_of(d["faces"], f), 0.0)
+			d["shown"] = f
+	_buttons_a11y(i)
+	_place_die(i)
+	_overlay.queue_redraw()
+
+
+func _buttons_a11y(i: int) -> void:
+	if i < _buttons.size():
+		var d: Dictionary = _dice[i]
+		_buttons[i].accessibility_name = Str.die_a11y(i, int(d["face"]), bool(d["held"]), bool(d["scoring"]))
+
+
+func is_tumbling(i: int) -> bool:
+	return float(_dice[i]["tumble"]) >= 0.0
+
+
+func is_busy() -> bool:
+	for d: Dictionary in _dice:
+		if float(d["tumble"]) >= 0.0 or float(d["slide"]) >= 0.0:
+			return true
+	return false
+
+
+func face_of(i: int) -> int:
+	return int(_dice[i]["face"])
+
+
+func bump(i: int, text: String) -> void:
+	var d: Dictionary = _dice[i]
+	if not Look.reduce_motion():
+		d["hop"] = 0.0
+	for l: Dictionary in _labels:
+		if float(l["t"]) < 0.0:
+			l["t"] = 0.0
+			l["text"] = text
+			l["die"] = i
+			break
+
+
+func set_disabled(on: bool) -> void:
+	_disabled = on
+	for b: Button in _buttons:
+		b.disabled = on
+
+
+func die_rect(i: int) -> Rect2:
+	if _cam == null or not _cam.is_inside_tree() or size.x < 2.0:
+		return Rect2()
+	var d: Dictionary = _dice[i]
+	var xf: Transform3D = Transform3D(Basis(d["rot"]), d["pos"])
+	var r: Rect2 = Rect2()
+	var first: bool = true
+	for x: float in [-0.5, 0.5]:
+		for y: float in [-0.5, 0.5]:
+			for z: float in [-0.5, 0.5]:
+				var p: Vector2 = _to_local(_cam.unproject_position(xf * Vector3(x, y, z)))
+				if first:
+					r = Rect2(p, Vector2.ZERO)
+					first = false
+				else:
+					r = r.expand(p)
+	return r
+
+
+## The screen point of a world point, in this stage's local coordinates.
+func world_to_local(p: Vector3) -> Vector2:
+	if _cam == null or not _cam.is_inside_tree():
+		return Vector2.ZERO
+	return _to_local(_cam.unproject_position(p))
+
+
+func _to_local(vp_point: Vector2) -> Vector2:
+	var vs: Vector2 = Vector2(_vp.size)
+	if vs.x < 1.0 or vs.y < 1.0:
+		return vp_point
+	return vp_point * size / vs
+
+
+func focus_die(i: int) -> void:
+	_buttons[i].grab_focus()
+
+
+func set_charms(charms: Array[CharmDef]) -> void:
+	for i: int in _tokens.size():
+		var t: Dictionary = _tokens[i]
+		var mi: MeshInstance3D = t["mi"]
+		var halo: MeshInstance3D = t["halo"]
+		if i < charms.size():
+			var c: CharmDef = charms[i]
+			mi.mesh = MeshKit.token(Look.role_icon(c.kind), Look.role_color(c.kind))
+			halo.mesh = _glow_mesh(Look.role_color(c.kind))
+			t["empty"] = false
+		else:
+			mi.mesh = MeshKit.chamfer_cylinder(0.2, 0.08, 0.03, Color("#3a3f4f"), 18)
+			t["empty"] = true
+		t["fire"] = -1.0
+		halo.visible = false
+		_place_token(i)
+
+
+func charm_fired(slot: int) -> void:
+	if slot >= 0 and slot < _tokens.size() and not bool(_tokens[slot]["empty"]):
+		_tokens[slot]["fire"] = 0.0
+		Sfx.haptic("tick")
+
+
+func hand_scored(_total: int, rank: int, cleared: bool) -> void:
+	var calm: bool = Look.reduce_motion()
+	if rank >= Scorer.Rank.FOUR and not calm:
+		_push_t = 0.0
+		_push_amount = 0.07 if rank == Scorer.Rank.FIVE else 0.045
+		shake.add(0.45)
+	if cleared:
+		if not calm:
+			clock.hit_stop(0.07)
+			shake.add(0.35)
+		_shower()
+
+
+func set_hint(on: bool) -> void:
+	_hint = on
+	_overlay.queue_redraw()
+
+
+## Skips running effects to their end state, for a tap that fast-forwards scoring.
+func skip_effects() -> void:
+	clock.skip()
+	for d: Dictionary in _dice:
+		d["hop"] = -1.0
+
+
+# Placing the camera
+
+func _fit() -> void:
+	if _cam == null or size.x < 2.0 or size.y < 2.0:
+		return
+	var b: Basis = _cam.basis
+	var lo: Vector2 = Vector2(INF, INF)
+	var hi: Vector2 = Vector2(-INF, -INF)
+	for k: int in 8:
+		var c: Vector3 = BOUNDS.get_endpoint(k)
+		var v: Vector2 = Vector2(c.dot(b.x), c.dot(b.y))
+		lo = lo.min(v)
+		hi = hi.max(v)
+	var span: Vector2 = hi - lo
+	var aspect: float = size.x / size.y
+	_cam_size = maxf(span.x * 1.02, span.y * 1.04 * aspect)
+	var mid: Vector2 = (lo + hi) * 0.5
+	_cam_home = b.x * mid.x + b.y * mid.y + b.z * 20.0
+	_cam.size = _cam_size
+	_cam.position = _cam_home
+	_fitted = size
+	_place_all()
+
+
+func _rest(i: int, held: bool) -> Vector3:
+	return Vector3((i - (count - 1) * 0.5) * SPACING, 0.5 + (RAIL_TOP if held else 0.0), HELD_Z if held else FREE_Z)
+
+
+# Each frame
+
+func _process(delta: float) -> void:
+	clock.calm = Look.reduce_motion()
+	shake.strength = 0.0 if clock.calm else _shake_strength()
+	var dt: float = clock.advance(delta)
+	shake.advance(delta)
+	var busy: bool = false
+	for i: int in _dice.size():
+		busy = _advance_die(i, dt) or busy
+		_place_die(i)
+	var idle: bool = bool(LEVELS[quality]["idle"]) and not clock.calm
+	for i: int in _tokens.size():
+		_advance_token(i, dt, idle)
+	_advance_chips(dt)
+	for l: Dictionary in _labels:
+		if float(l["t"]) >= 0.0:
+			l["t"] = float(l["t"]) + dt
+			if float(l["t"]) > FLOAT_TIME:
+				l["t"] = -1.0
+	_advance_camera(dt)
+	_place_buttons()
+	_overlay.queue_redraw()
+
+
+func _shake_strength() -> float:
+	match str(Save.get_value("shake", "full")):
+		"off":
+			return 0.0
+		"low":
+			return 0.5
+	return 1.0
+
+
+func _advance_die(i: int, dt: float) -> bool:
+	var d: Dictionary = _dice[i]
+	var moving: bool = false
+	if float(d["tumble"]) >= 0.0:
+		moving = true
+		if float(d["delay"]) > 0.0:
+			d["delay"] = float(d["delay"]) - dt
+		else:
+			d["tumble"] = float(d["tumble"]) + dt
+			var k: float = clampf(float(d["tumble"]) / TUMBLE_TIME, 0.0, 1.0)
+			_tumble_pose(d, k)
+			if k >= 1.0:
+				d["tumble"] = -1.0
+				d["pos"] = d["to"]
+				d["rot"] = d["to_q"]
+				d["squash"] = 0.6
+				landed.emit(i)
+	if float(d["slide"]) >= 0.0:
+		moving = true
+		d["slide"] = float(d["slide"]) + dt
+		var k2: float = clampf(float(d["slide"]) / SLIDE_TIME, 0.0, 1.0)
+		var e: float = 1.0 - pow(1.0 - k2, 3.0)
+		var to: Vector3 = _rest(i, bool(d["held"]))
+		var p: Vector3 = (d["slide_from"] as Vector3).lerp(to, e)
+		p.y += sin(k2 * PI) * 0.22
+		d["pos"] = p
+		if k2 >= 1.0:
+			d["slide"] = -1.0
+			d["pos"] = to
+			d["squash"] = 0.35
+	if float(d["hop"]) >= 0.0:
+		d["hop"] = float(d["hop"]) + dt
+		if float(d["hop"]) > HOP_TIME:
+			d["hop"] = -1.0
+			d["squash"] = 0.5
+	d["squash"] = maxf(0.0, float(d["squash"]) - dt * 4.0)
+	var target_lit: float = 1.0 if bool(d["held"]) else 0.0
+	d["lit"] = move_toward(float(d["lit"]), target_lit, dt * 6.0)
+	return moving
+
+
+## Scripted tumble: a throw from the back of the table with a few bounces, spinning down
+## to exactly the orientation that shows the rolled face.
+func _tumble_pose(d: Dictionary, k: float) -> void:
+	var from: Vector3 = d["from"]
+	var to: Vector3 = d["to"]
+	var e: float = 1.0 - pow(1.0 - k, 2.4)
+	var p: Vector3 = from.lerp(to, e)
+	var n: int = int(d["bounces"])
+	# Arc j has height 0.42^j of the drop; arc durations follow the square root of height.
+	var weights: Array[float] = []
+	var total: float = 0.0
+	for j: int in n:
+		var w: float = sqrt(pow(0.42, j)) * (0.5 if j == 0 else 1.0)
+		weights.append(w)
+		total += w
+	var acc: float = 0.0
+	var y: float = 0.0
+	for j: int in n:
+		var span: float = weights[j] / total
+		if k <= acc + span or j == n - 1:
+			var u: float = clampf((k - acc) / span, 0.0, 1.0)
+			var h: float = (from.y - 0.5) * pow(0.42, j)
+			if j == 0:
+				y = h * (1.0 - u * u)
+			else:
+				y = h * 4.0 * u * (1.0 - u)
+			if j > int(d["bounced"]):
+				d["bounced"] = j
+				d["squash"] = 0.5 * pow(0.6, j)
+				Sfx.play("knock", randf_range(0.92, 1.08) * (1.0 + j * 0.06))
+			break
+		acc += span
+	p.y = to.y + y
+	d["pos"] = p
+	var turn: float = (1.0 - e) * float(d["spins"]) * TAU
+	d["rot"] = (d["to_q"] as Quaternion) * Quaternion(d["axis"], turn)
+
+
+func _place_die(i: int) -> void:
+	var d: Dictionary = _dice[i]
+	var mi: MeshInstance3D = d["mi"]
+	var pos: Vector3 = d["pos"]
+	var hop_y: float = 0.0
+	var sq: float = float(d["squash"])
+	if float(d["hop"]) >= 0.0:
+		var hk: float = clampf(float(d["hop"]) / HOP_TIME, 0.0, 1.0)
+		hop_y = sin(hk * PI) * 0.38
+		sq = -0.25 * sin(hk * PI)
+	var pulse: float = 1.0
+	if _hint and not Look.reduce_motion() and float(d["tumble"]) < 0.0:
+		pulse = 1.0 + 0.035 * sin(clock.time * 5.0 + i * 0.6)
+	# Squash keeps the volume: wider and lower on landing, taller and thinner in the air.
+	var s: Vector3 = Vector3(1.0 + sq * 0.12, 1.0 - sq * 0.15, 1.0 + sq * 0.12) * pulse
+	var basis: Basis = Basis(d["rot"])
+	mi.transform = Transform3D(Basis.from_scale(s) * basis, pos + Vector3(0.0, hop_y - (1.0 - s.y) * 0.5, 0.0))
+	var blob: MeshInstance3D = d["blob"]
+	var ground: float = RAIL_TOP if bool(d["held"]) and float(d["tumble"]) < 0.0 else 0.0
+	var height: float = maxf(0.0, pos.y + hop_y - 0.5 - ground)
+	var bs: float = 1.5 * clampf(1.0 - height * 0.35, 0.45, 1.0)
+	blob.transform = Transform3D(Basis.from_scale(Vector3(bs, 1.0, bs)), Vector3(pos.x + 0.06, ground + 0.004, pos.z + 0.08))
+	var glow: MeshInstance3D = d["glow"]
+	var lit: float = float(d["lit"])
+	glow.visible = lit > 0.01
+	if glow.visible:
+		var gs: float = 1.55 * lit
+		glow.transform = Transform3D(Basis.from_scale(Vector3(gs, 1.0, gs)), Vector3(pos.x, RAIL_TOP + 0.006, HELD_Z))
+
+
+func _place_all() -> void:
+	for i: int in _dice.size():
+		_place_die(i)
+	for i: int in _tokens.size():
+		_place_token(i)
+	_place_buttons()
+
+
+func _token_home(i: int) -> Vector3:
+	return Vector3((i - 2) * SPACING, SHELF_TOP + 0.42, SHELF_Z + 0.04)
+
+
+func _place_token(i: int) -> void:
+	var t: Dictionary = _tokens[i]
+	var mi: MeshInstance3D = t["mi"]
+	if bool(t["empty"]):
+		mi.transform = Transform3D(Basis.IDENTITY, Vector3((i - 2) * SPACING, SHELF_TOP + 0.04, SHELF_Z))
+		return
+	mi.transform = Transform3D(Basis(Vector3.RIGHT, TOKEN_TILT), _token_home(i))
+
+
+func _advance_token(i: int, dt: float, idle: bool) -> void:
+	var t: Dictionary = _tokens[i]
+	if bool(t["empty"]):
+		return
+	var mi: MeshInstance3D = t["mi"]
+	var halo: MeshInstance3D = t["halo"]
+	var home: Vector3 = _token_home(i)
+	var yaw: float = sin(clock.time * 0.9 + i * 1.3) * 0.12 if idle else 0.0
+	var lift: float = 0.0
+	var spin: float = 0.0
+	if float(t["fire"]) >= 0.0:
+		t["fire"] = float(t["fire"]) + dt
+		var k: float = clampf(float(t["fire"]) / 0.5, 0.0, 1.0)
+		if Look.reduce_motion():
+			lift = 0.0
+		else:
+			lift = sin(k * PI) * 0.35
+			spin = (1.0 - pow(1.0 - k, 3.0)) * TAU
+		halo.visible = true
+		var hs: float = 2.4 * sin(k * PI)
+		halo.transform = Transform3D(Basis(Vector3.RIGHT, TOKEN_TILT + PI * 0.5).scaled(Vector3(hs, 1.0, hs)), home + Vector3(0, lift, -0.12))
+		if k >= 1.0:
+			t["fire"] = -1.0
+			halo.visible = false
+	mi.transform = Transform3D(Basis(Vector3.UP, yaw + spin) * Basis(Vector3.RIGHT, TOKEN_TILT), home + Vector3(0.0, lift, 0.0))
+
+
+func _shower() -> void:
+	var cap: int = int(CHIPS * float(LEVELS[quality]["chips"]))
+	if Look.reduce_motion():
+		cap = mini(cap, 10)
+	var colors: Array[Color] = [Look.CHIPS, Look.CHIPS, Look.MULT, Look.REROLL, Look.XMULT]
+	var mm: MultiMesh = _chips.multimesh
+	for k: int in cap:
+		var c: Dictionary = _chip_state[k]
+		c["t"] = 0.0
+		c["p"] = Vector3(_rng.randf_range(-2.4, 2.4), 1.6 + _rng.randf_range(0.0, 0.8), _rng.randf_range(-1.2, 0.6))
+		c["v"] = Vector3(_rng.randf_range(-1.6, 1.6), _rng.randf_range(1.2, 3.4), _rng.randf_range(-0.6, 1.4))
+		c["spin"] = Vector3(_rng.randf_range(-9, 9), _rng.randf_range(-4, 4), _rng.randf_range(-9, 9))
+		c["r"] = Basis(Vector3(_rng.randf(), 1.0, _rng.randf()).normalized(), _rng.randf() * TAU)
+		mm.set_instance_color(k, colors[k % colors.size()])
+	mm.visible_instance_count = maxi(mm.visible_instance_count, cap)
+
+
+func _advance_chips(dt: float) -> void:
+	var mm: MultiMesh = _chips.multimesh
+	var live: int = 0
+	for k: int in mm.visible_instance_count:
+		var c: Dictionary = _chip_state[k]
+		if float(c["t"]) < 0.0:
+			mm.set_instance_transform(k, Transform3D(Basis.from_scale(Vector3.ZERO), Vector3.ZERO))
+			continue
+		c["t"] = float(c["t"]) + dt
+		var v: Vector3 = c["v"]
+		v.y -= 9.0 * dt
+		var p: Vector3 = (c["p"] as Vector3) + v * dt
+		if p.y < 0.03:
+			p.y = 0.03
+			v = Vector3(v.x * 0.5, absf(v.y) * 0.35, v.z * 0.5)
+		c["v"] = v
+		c["p"] = p
+		var spin: Vector3 = c["spin"]
+		var r: Basis = (c["r"] as Basis).rotated(spin.normalized(), spin.length() * dt)
+		c["r"] = r
+		var life: float = float(c["t"])
+		var s: float = 1.0 if life < 0.65 else clampf(1.0 - (life - 0.65) / 0.25, 0.0, 1.0)
+		if life > 0.9:
+			c["t"] = -1.0
+			s = 0.0
+		else:
+			live += 1
+		mm.set_instance_transform(k, Transform3D(r.scaled(Vector3(s, s, s)), p))
+	if live == 0:
+		mm.visible_instance_count = 0
+
+
+func _advance_camera(dt: float) -> void:
+	var size_k: float = 1.0
+	if _push_t >= 0.0:
+		_push_t += dt
+		var k: float = clampf(_push_t / PUSH_TIME, 0.0, 1.0)
+		size_k = 1.0 - _push_amount * sin(k * PI)
+		if k >= 1.0:
+			_push_t = -1.0
+	_cam.size = _cam_size * size_k
+	var off: Vector2 = shake.offset()
+	_cam.h_offset = off.x * _cam_size * 0.12
+	_cam.v_offset = off.y * _cam_size * 0.12
+	_cam.rotation_degrees = Vector3(-PITCH, 0.0, shake.roll())
+	_cam.position = _cam_home
+
+
+func _place_buttons() -> void:
+	var min_w: float = 96.0
+	for i: int in _buttons.size():
+		var r: Rect2 = die_rect(i)
+		if r.size.x < 1.0:
+			continue
+		var grow: Vector2 = Vector2(maxf(0.0, (min_w - r.size.x) * 0.5), maxf(0.0, (min_w - r.size.y) * 0.5))
+		r = r.grow_individual(grow.x + 6.0, grow.y + 6.0, grow.x + 6.0, grow.y + 30.0)
+		_buttons[i].position = r.position
+		_buttons[i].size = r.size
+
+
+# Labels drawn over the 3D view
+
+func _draw_overlay() -> void:
+	var font: Font = get_theme_default_font()
+	for i: int in _dice.size():
+		var d: Dictionary = _dice[i]
+		var r: Rect2 = die_rect(i)
+		if r.size.x < 1.0:
+			continue
+		var s: float = r.size.x
+		var tumbling: bool = float(d["tumble"]) >= 0.0
+		if bool(d["scoring"]) and not tumbling:
+			var bar: Rect2 = Rect2(Vector2(r.get_center().x - s * 0.28, r.end.y + s * 0.06), Vector2(s * 0.56, maxf(6.0, s * 0.055)))
+			_overlay.draw_style_box(Ui.box(Look.CHIPS, int(bar.size.y * 0.5)), bar)
+		if bool(d["held"]) and not tumbling:
+			var tab_w: float = s * 0.74
+			var tab: Rect2 = Rect2(Vector2(r.get_center().x - tab_w * 0.5, r.end.y + s * 0.16), Vector2(tab_w, s * 0.24))
+			_overlay.draw_style_box(Ui.box(accent, int(tab.size.y * 0.5)), tab)
+			_overlay.draw_string(font, Vector2(tab.position.x, tab.position.y + tab.size.y * 0.78), Str.HELD_TAG, HORIZONTAL_ALIGNMENT_CENTER, tab.size.x, Look.CAPTION - 8, Ui.BG)
+		if i < _buttons.size() and _buttons[i].has_focus():
+			_overlay.draw_arc(r.get_center(), s * 0.68, 0, TAU, 48, Ui.TEXT, 4.0, true)
+	if _hint and not _disabled:
+		var r0: Rect2 = die_rect(0)
+		if r0.size.x > 1.0:
+			var bob: float = 0.0 if Look.reduce_motion() else sin(clock.time * 5.0) * 8.0
+			var tip: Vector2 = Vector2(r0.get_center().x, r0.position.y - 10.0 + bob)
+			var w: float = r0.size.x * 0.18
+			_overlay.draw_colored_polygon(PackedVector2Array([tip, tip + Vector2(-w, -w * 1.1), tip + Vector2(w, -w * 1.1)]), Look.IVORY)
+	for l: Dictionary in _labels:
+		var t: float = float(l["t"])
+		if t < 0.0:
+			continue
+		var r: Rect2 = die_rect(int(l["die"]))
+		var k: float = t / FLOAT_TIME
+		var col: Color = Look.CHIPS
+		col.a = 1.0 - k * k
+		var y: float = r.position.y - 12.0 - k * r.size.y * 0.5
+		_overlay.draw_string_outline(font, Vector2(r.position.x - 40.0, y), str(l["text"]), HORIZONTAL_ALIGNMENT_CENTER, r.size.x + 80.0, Look.HEADING, 8, Color(0, 0, 0, col.a * 0.6))
+		_overlay.draw_string(font, Vector2(r.position.x - 40.0, y), str(l["text"]), HORIZONTAL_ALIGNMENT_CENTER, r.size.x + 80.0, Look.HEADING, col)
+
+
+# For tests and the perf tool
+
+func mesh_node_count() -> int:
+	var n: int = 0
+	for c: Node in _world.find_children("*", "", true, false):
+		if c is MeshInstance3D or c is MultiMeshInstance3D:
+			n += 1
+	return n
+
+
+func material_count() -> int:
+	var seen: Dictionary = {}
+	for c: Node in _world.find_children("*", "", true, false):
+		var g: GeometryInstance3D = c as GeometryInstance3D
+		if g != null and g.material_override != null:
+			seen[g.material_override] = true
+	return seen.size()
+
+
+func camera() -> Camera3D:
+	return _cam
+
+
+func viewport() -> SubViewport:
+	return _vp

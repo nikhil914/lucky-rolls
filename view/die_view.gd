@@ -144,7 +144,7 @@ func _draw() -> void:
 		var tab_w: float = s * 0.82
 		var tab: Rect2 = Rect2(Vector2(size.x * 0.5 - tab_w * 0.5, base_y + s * 0.24), Vector2(tab_w, s * 0.26))
 		draw_style_box(Ui.box(accent, int(s * 0.13)), tab)
-		draw_string(font, Vector2(tab.position.x, tab.position.y + tab.size.y * 0.78), "HELD", HORIZONTAL_ALIGNMENT_CENTER, tab.size.x, Look.CAPTION - 6, Ui.BG)
+		draw_string(font, Vector2(tab.position.x, tab.position.y + tab.size.y * 0.78), Str.HELD_TAG, HORIZONTAL_ALIGNMENT_CENTER, tab.size.x, Look.CAPTION - 6, Ui.BG)
 	if has_focus():
 		draw_arc(Vector2(size.x * 0.5, size.y * 0.42 + up), s * 0.74, 0, TAU, 48, Ui.TEXT, 4.0, true)
 	if _float_t > 0.0 and _float_text != "":

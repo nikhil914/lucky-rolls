@@ -109,6 +109,55 @@ static func _tag(text: String, size: int, color: Color) -> Label:
 	return l
 
 
+# --- board ----------------------------------------------------------------
+
+func _make_board() -> DiceStage:
+	var b: DiceStage
+	if Save.simple_board():
+		b = DiceStage2D.new()
+	else:
+		var b3: DiceStage3D = DiceStage3D.new()
+		b3.quality = Graphics.level()
+		b3.look_style = table_style()
+		b = b3
+	b.accent = accent
+	b.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	b.tapped.connect(_on_die)
+	b.landed.connect(_on_landed)
+	return b
+
+
+## The equipped looks, as colours for the 3D table.
+static func table_style() -> Dictionary:
+	return Looks.style(Looks.sanitize(Save.get_value("looks", {}), Stats.counters()))
+
+
+## Takes the board out of the screen being cleared, so it survives between hands.
+func _detach_board() -> void:
+	if _board != null and is_instance_valid(_board) and _board.get_parent() != null:
+		_board.get_parent().remove_child(_board)
+
+
+## Rebuilds the board after the Graphics setting changed, keeping the run as it is.
+func rebuild_board() -> void:
+	if _board != null and is_instance_valid(_board):
+		_detach_board()
+		_board.free()
+	_board = null
+	if run.phase == RunState.Phase.ROLL and not _busy:
+		_show_roll(false, false)
+
+
+## The board in use, for tests and tools.
+func board() -> DiceStage:
+	return _board
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_PREDELETE and _board != null and is_instance_valid(_board) and _board.get_parent() == null:
+		_board.free()
+
+
 # --- head ---------------------------------------------------------------
 
 func _refresh_head(animate_meter: bool = false) -> void:
@@ -138,6 +187,8 @@ func _refresh_head(animate_meter: bool = false) -> void:
 func _refresh_charms() -> void:
 	Ui.clear(_charm_row)
 	_tiles.clear()
+	if _board != null:
+		_board.set_charms(run.charms)
 	for i: int in run.def.max_charms:
 		var c: CharmDef = run.charms[i] if i < run.charms.size() else null
 		var tile: CharmTile = CharmTile.make(c)
@@ -151,9 +202,12 @@ func _refresh_charms() -> void:
 
 # --- roll ---------------------------------------------------------------
 
-func _show_roll(after_score: bool) -> void:
+func _show_roll(after_score: bool, roll_in: bool = true) -> void:
+	_detach_board()
 	Ui.clear(_stage)
-	_board = null
+	if _board == null:
+		_board = _make_board()
+	var flat: bool = _board is DiceStage2D
 	_charm_row.visible = true
 	_counter_row.visible = true
 	_refresh_charms()
@@ -161,10 +215,15 @@ func _show_roll(after_score: bool) -> void:
 	var felt_box: StyleBoxFlat = Ui.box(Look.FELT, 44)
 	felt_box.border_color = Look.FELT_EDGE
 	felt_box.set_border_width_all(10)
+	if not flat:
+		felt_box = Ui.box(Ui.BG, 44)
+		felt_box.set_content_margin_all(0)
+		felt.clip_children = CanvasItem.CLIP_CHILDREN_AND_DRAW
 	felt.add_theme_stylebox_override("panel", felt_box)
 	felt.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	var inside: VBoxContainer = Ui.vbox(12)
 	inside.alignment = BoxContainer.ALIGNMENT_CENTER
+	inside.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_coach = PanelContainer.new()
 	var bubble: StyleBoxFlat = Ui.box(Look.IVORY, 28)
 	bubble.content_margin_top = 10
@@ -189,14 +248,20 @@ func _show_roll(after_score: bool) -> void:
 	coach_row.add_child(got_it)
 	_coach.add_child(coach_row)
 	inside.add_child(_coach)
-	_board = DiceStage2D.new()
-	_board.accent = accent
-	_board.tapped.connect(_on_die)
-	_board.landed.connect(_on_landed)
-	inside.add_child(_board)
-	_last_l = Ui.label("", Look.CAPTION, Ui.MUTED)
+	if flat:
+		inside.add_child(_board)
+	else:
+		felt.add_child(_board)
+		inside.alignment = BoxContainer.ALIGNMENT_BEGIN
+		var gap: Control = Ui.spacer()
+		gap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		inside.add_child(gap)
+	_last_l = Ui.label("", Look.CAPTION, Ui.MUTED if flat else Ui.TEXT)
+	_last_l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	inside.add_child(_last_l)
-	felt.add_child(Ui.margin(inside, 24))
+	var pad: MarginContainer = Ui.margin(inside, 24)
+	pad.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	felt.add_child(pad)
 	_banner = Ui.vbox(8)
 	_banner.alignment = BoxContainer.ALIGNMENT_CENTER
 	_banner.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -219,7 +284,7 @@ func _show_roll(after_score: bool) -> void:
 	if after_score and not run.last.is_empty():
 		_last_l.text = Str.LAST_RESULT % [run.last["title"], run.last["total"]]
 	_refresh_head()
-	_show_dice(true, true)
+	_show_dice(roll_in, roll_in)
 	_update_coach()
 
 
@@ -415,6 +480,7 @@ func _on_play() -> void:
 
 func _animate_score(steps: Dictionary, score_before: int, target: int) -> void:
 	var quiet: bool = Look.reduce_motion()
+	var cleared: bool = score_before + int(steps["total"]) >= target
 	_anim_chips = int(steps["base_chips"])
 	_anim_mult = float(steps["base_mult"])
 	_hand_l.text = str(steps["title"])
@@ -445,6 +511,7 @@ func _animate_score(steps: Dictionary, score_before: int, target: int) -> void:
 			var idx: int = int(c["index"])
 			if idx < _tiles.size():
 				_tiles[idx].pulse()
+			_board.charm_fired(idx)
 			_anim_chips = int(c["chips"])
 			_anim_mult = float(c["mult"])
 			_show_anim_numbers()
@@ -460,7 +527,8 @@ func _animate_score(steps: Dictionary, score_before: int, target: int) -> void:
 		_show_anim_numbers()
 		_total_l.text = str(steps["total"])
 		Sfx.chord(chord_root)
-		Sfx.buzz(40)
+		Sfx.haptic("success" if cleared else "thud")
+		_board.hand_scored(int(steps["total"]), int(steps["rank"]), cleared)
 		_score_l.text = Str.SCORE % (score_before + int(steps["total"]))
 		_meter.set_value(mini(score_before + int(steps["total"]), target), true)
 		_readout.accessibility_name = "%s, %d" % [steps["title"], steps["total"]])
@@ -524,6 +592,8 @@ func _input(event: InputEvent) -> void:
 		press = (event as InputEventKey).pressed and not (event as InputEventKey).echo
 	if press:
 		get_viewport().set_input_as_handled()
+		if _board is DiceStage3D:
+			(_board as DiceStage3D).skip_effects()
 		# A step may start the next tween, so keep skipping until nothing is left.
 		for guard: int in 4:
 			if _tween == null or not _tween.is_valid():
@@ -555,6 +625,8 @@ func _update_coach() -> void:
 		return
 	var step: int = int(Save.get_value("tip_step", 0))
 	_coach.visible = step < TIP_DONE and run.phase == RunState.Phase.ROLL
+	if _board != null:
+		_board.set_hint(_coach.visible and step == 0)
 	match step:
 		0:
 			_coach_l.text = Str.TIP_HOLD
@@ -583,8 +655,8 @@ func _advance_tip(from: int) -> void:
 # --- shop ---------------------------------------------------------------
 
 func _show_shop() -> void:
+	_detach_board()
 	Ui.clear(_stage)
-	_board = null
 	_reroll = null
 	_play = null
 	_hand_l = null

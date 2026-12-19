@@ -61,6 +61,14 @@ const TIP_SCORE: String = "Score the hand. Beat the target within %d hands."
 const TIP_CLOSE: String = "Got it"
 
 const REDUCE_MOTION: String = "Reduce motion"
+const GRAPHICS: String = "Graphics: %s"
+const GFX_AUTO: String = "Auto"
+const GFX_HIGH: String = "High"
+const GFX_BALANCED: String = "Balanced"
+const GFX_SAVER: String = "Saver"
+const GFX_SIMPLE: String = "Simple board"
+const SHAKE: String = "Shake: %s"
+const SHAKE_NAMES: Dictionary = {"off": "Off", "low": "Low", "full": "Full"}
 const SHOW_TIPS: String = "Show tips again"
 const TIPS_RESET: String = "Tips will show on your next roll"
 
@@ -77,6 +85,7 @@ const CLOSE: String = "Close"
 const DIE_NAMES: Array[String] = ["", "one", "two", "three", "four", "five", "six", "star"]
 const DIE_A11Y: String = "Die %d, %s"
 const HELD: String = "held"
+const HELD_TAG: String = "HELD"
 const SCORING: String = "scoring"
 const STAR_A11Y: String = "star, counts as any number"
 

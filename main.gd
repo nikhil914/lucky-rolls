@@ -111,6 +111,11 @@ func make_game(_level: int) -> Control:
 
 func settings_extras(box: VBoxContainer) -> void:
 	box.add_child(toggle(Str.REDUCE_MOTION, "reduce_motion", false))
+	box.add_child(choice_row(Str.GRAPHICS, func() -> String: return Graphics.label(Save.graphics()), func() -> void:
+		Save.set_value("graphics", Graphics.next_choice(Save.graphics()))))
+	box.add_child(choice_row(Str.SHAKE, func() -> String: return str(Str.SHAKE_NAMES.get(_shake(), "")), func() -> void:
+		var order: Array[String] = ["full", "low", "off"]
+		Save.set_value("shake", order[(order.find(_shake()) + 1) % order.size()])))
 	var note: Label = Ui.label("", Look.CAPTION, Ui.GOOD)
 	box.add_child(_secondary(Str.SHOW_TIPS, func() -> void:
 		Save.set_value("tip_step", 0)
@@ -163,6 +168,22 @@ func _saved_run() -> RunState:
 	if run == null or run.phase == RunState.Phase.WON or run.phase == RunState.Phase.OVER:
 		return null
 	return run
+
+
+func _shake() -> String:
+	return str(Save.get_value("shake", "full"))
+
+
+## A settings row that steps through choices on each press. label: the current choice.
+func choice_row(text: String, label: Callable, step: Callable) -> Button:
+	var b: Button = _secondary("", func() -> void: pass)
+	var refresh: Callable = func() -> void:
+		b.text = text % str(label.call())
+	refresh.call()
+	b.pressed.connect(func() -> void:
+		step.call()
+		refresh.call())
+	return b
 
 
 func _secondary(text: String, on_press: Callable) -> Button:

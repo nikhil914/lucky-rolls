@@ -102,3 +102,12 @@ func haptics_on() -> bool:
 
 func reduce_motion() -> bool:
 	return bool(data.get("reduce_motion", false))
+
+
+## auto, high, balanced, saver or simple.
+func graphics() -> String:
+	return str(data.get("graphics", "auto"))
+
+
+func simple_board() -> bool:
+	return graphics() == "simple"
