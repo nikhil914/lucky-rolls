@@ -24,7 +24,7 @@ var _coins_l: Label
 var _charm_row: HBoxContainer
 var _tiles: Array[CharmTile] = []
 var _stage: VBoxContainer
-var _dice: Array[DieView] = []
+var _board: DiceStage
 var _coach: PanelContainer
 var _coach_l: Label
 var _banner: VBoxContainer
@@ -153,7 +153,7 @@ func _refresh_charms() -> void:
 
 func _show_roll(after_score: bool) -> void:
 	Ui.clear(_stage)
-	_dice.clear()
+	_board = null
 	_charm_row.visible = true
 	_counter_row.visible = true
 	_refresh_charms()
@@ -189,18 +189,11 @@ func _show_roll(after_score: bool) -> void:
 	coach_row.add_child(got_it)
 	_coach.add_child(coach_row)
 	inside.add_child(_coach)
-	var row: HBoxContainer = Ui.hbox(4)
-	row.alignment = BoxContainer.ALIGNMENT_CENTER
-	for i: int in RunState.DICE:
-		var d: DieView = DieView.new()
-		d.index = i
-		d.accent = accent
-		d.custom_minimum_size = Vector2(Look.DIE_SIZE, Look.DIE_SIZE * 1.3)
-		d.tapped.connect(_on_die)
-		d.landed.connect(_on_landed)
-		row.add_child(d)
-		_dice.append(d)
-	inside.add_child(row)
+	_board = DiceStage2D.new()
+	_board.accent = accent
+	_board.tapped.connect(_on_die)
+	_board.landed.connect(_on_landed)
+	inside.add_child(_board)
 	_last_l = Ui.label("", Look.CAPTION, Ui.MUTED)
 	inside.add_child(_last_l)
 	felt.add_child(Ui.margin(inside, 24))
@@ -275,10 +268,11 @@ func _show_dice(tumble_free: bool, stagger: bool) -> void:
 	var scoring: Array[int] = p["dice"]
 	_landing = 0
 	var k: int = 0
-	for i: int in _dice.size():
+	for i: int in RunState.DICE:
 		var roll: bool = tumble_free and not run.held[i]
-		_dice[i].show_face(run.faces[i], run.held[i], scoring.has(i), roll, 0.04 * k if stagger else 0.0)
-		if _dice[i].is_tumbling():
+		_board.set_die_faces(i, run.die_faces[i])
+		_board.show_face(i, run.faces[i], run.held[i], scoring.has(i), roll, 0.04 * k if stagger else 0.0)
+		if _board.is_tumbling(i):
 			_landing += 1
 			k += 1
 	if _landing == 0:
@@ -324,9 +318,9 @@ func _update_readout() -> void:
 		_set_status(Str.MORE_TO_CLEAR % remaining, Ui.MUTED)
 	_readout.accessibility_name = "%s, %d × %s = %d. %s" % [p["title"], p["chips"], Str.num(float(p["mult"])), total, _status_l.text]
 	var scoring: Array[int] = p["dice"]
-	for i: int in _dice.size():
-		if not _dice[i].is_tumbling():
-			_dice[i].show_face(run.faces[i], run.held[i], scoring.has(i))
+	for i: int in RunState.DICE:
+		if not _board.is_tumbling(i):
+			_board.show_face(i, run.faces[i], run.held[i], scoring.has(i))
 
 
 func _set_status(text: String, color: Color) -> void:
@@ -350,8 +344,8 @@ func _refresh_buttons() -> void:
 	_reroll.text = Str.REROLL_BTN % run.rerolls_left
 	_reroll.disabled = _busy or _landing > 0 or not _can_reroll()
 	_play.disabled = _busy or _landing > 0
-	for d: DieView in _dice:
-		d.disabled = _busy
+	if _board != null:
+		_board.set_disabled(_busy)
 
 
 func _can_reroll() -> bool:
@@ -426,9 +420,9 @@ func _animate_score(steps: Dictionary, score_before: int, target: int) -> void:
 	_hand_l.text = str(steps["title"])
 	_total_l.text = "…"
 	_show_anim_numbers()
-	for i: int in _dice.size():
+	for i: int in RunState.DICE:
 		var is_scoring: bool = (steps["dice"] as Array).any(func(d: Dictionary) -> bool: return int(d["index"]) == i)
-		_dice[i].show_face(_dice[i].face, false, is_scoring)
+		_board.show_face(i, _board.face_of(i), false, is_scoring)
 	if not quiet:
 		Sfx.play("step", Look.step_pitch(0))
 	_tween = create_tween()
@@ -438,7 +432,7 @@ func _animate_score(steps: Dictionary, score_before: int, target: int) -> void:
 		_tween.tween_interval(Look.dur(0.11))
 		_tween.tween_callback(func() -> void:
 			_anim_chips += int(d["chips"])
-			_dice[int(d["index"])].bump("+%d" % int(d["chips"]))
+			_board.bump(int(d["index"]), "+%d" % int(d["chips"]))
 			_show_anim_numbers()
 			if not quiet:
 				Sfx.play("step", pitch)
@@ -543,11 +537,11 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		return
 	if key.keycode == KEY_H or key.keycode == KEY_QUESTION:
 		help_requested.emit()
-	elif run.phase == RunState.Phase.ROLL and not _dice.is_empty() and key.keycode >= KEY_1 and key.keycode <= KEY_5:
+	elif run.phase == RunState.Phase.ROLL and _board != null and key.keycode >= KEY_1 and key.keycode <= KEY_5:
 		_on_die(key.keycode - KEY_1)
-	elif run.phase == RunState.Phase.ROLL and not _dice.is_empty() and key.keycode == KEY_R:
+	elif run.phase == RunState.Phase.ROLL and _board != null and key.keycode == KEY_R:
 		_on_reroll()
-	elif run.phase == RunState.Phase.ROLL and not _dice.is_empty() and key.keycode == KEY_S:
+	elif run.phase == RunState.Phase.ROLL and _board != null and key.keycode == KEY_S:
 		_on_play()
 	else:
 		return
@@ -590,7 +584,7 @@ func _advance_tip(from: int) -> void:
 
 func _show_shop() -> void:
 	Ui.clear(_stage)
-	_dice.clear()
+	_board = null
 	_reroll = null
 	_play = null
 	_hand_l = null
