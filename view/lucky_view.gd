@@ -56,6 +56,7 @@ var _earned: int = 0
 ## Everything earned this run (goals, looks, awards), for the results sheet.
 var run_notes: Array[Dictionary] = []
 var _seen_offers: Dictionary = {}
+var _watch: QualityWatch
 var _toast: PanelContainer
 
 
@@ -128,7 +129,9 @@ func _make_board() -> DiceStage:
 	var b: DiceStage
 	if Save.simple_board():
 		b = DiceStage2D.new()
+		_watch = null
 	else:
+		_watch = QualityWatch.new(Graphics.level(), Save.graphics() == "auto", Save.get_value("simple_offer", "") != "")
 		var b3: DiceStage3D = DiceStage3D.new()
 		b3.quality = Graphics.level()
 		b3.look_style = table_style()
@@ -138,6 +141,17 @@ func _make_board() -> DiceStage:
 	b.tapped.connect(_on_die)
 	b.landed.connect(_on_landed)
 	return b
+
+
+func _process(delta: float) -> void:
+	if _watch == null or not (_board is DiceStage3D) or not _board.is_visible_in_tree():
+		return
+	match _watch.record(delta * 1000.0):
+		"step":
+			Save.set_value("auto_level", _watch.level)
+			(_board as DiceStage3D).apply_quality(_watch.level)
+		"offer":
+			simple_board_offered.emit()
 
 
 ## The equipped looks, as colours for the 3D table.
@@ -302,6 +316,8 @@ func _show_roll(after_score: bool, roll_in: bool = true) -> void:
 	_refresh_head()
 	_show_dice(roll_in, roll_in)
 	_update_coach()
+	if _watch != null:
+		_watch.reset()
 
 
 func _make_readout() -> Button:

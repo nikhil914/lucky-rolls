@@ -308,6 +308,7 @@ func _build_tokens() -> void:
 	for i: int in 5:
 		var mi: MeshInstance3D = MeshInstance3D.new()
 		mi.material_override = _dice_mat
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		_world.add_child(mi)
 		var halo: MeshInstance3D = MeshInstance3D.new()
 		halo.material_override = _glow_mat
