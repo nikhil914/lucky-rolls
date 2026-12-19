@@ -1,12 +1,12 @@
 # Lucky Rolls
 
-Roguelite dice scoring. Roll five dice, hold some, reroll the rest, and score a hand. Beat a rising target at each of eight tables. Between tables, spend winnings on charms that bend the scoring rules.
+Roguelite dice scoring on a 3D felt table. Roll five dice, hold some, reroll the rest, and score a hand. Beat a rising target at each of eight tables. Between tables, spend winnings on charms that bend the scoring rules.
 
 Offline, no ads, no data collection. Android only, portrait. Package `com.redbrickdev.luckyrolls`.
 
 ## Download
 
-Version 1.0.0: [lucky-rolls-1.0.0.apk](https://github.com/nikhil914/rolling-towers/releases/download/apps-v1.0.0/lucky-rolls-1.0.0.apk), released from the rolling-towers repository before the game moved here. Later versions are on this repository's [releases page](https://github.com/nikhil914/lucky-rolls/releases).
+Version 1.0.0: [lucky-rolls-1.0.0.apk](https://github.com/nikhil914/rolling-towers/releases/download/apps-v1.0.0/lucky-rolls-1.0.0.apk), released from the rolling-towers repository before the game moved here. Version 1.2.0 and later versions are on this repository's [releases page](https://github.com/nikhil914/lucky-rolls/releases).
 
 ## Development
 
@@ -16,6 +16,8 @@ Godot 4.6.3 stable, GDScript with static typing, Compatibility renderer, GUT 9.6
 tools/test.sh               # GUT suite plus a 600-frame headless boot; fails on any error or warning
 tools/build_apk.sh          # unsigned release APK in build/
 tools/shot.sh out.png 1     # screenshot of level 1 under xvfb
+tools/states.sh out/ table looks   # screenshots of set states under xvfb
+tools/perf.sh               # draw calls and triangles for three table states
 godot --headless --path . -s res://tools/make_data.gd   # regenerate the balance data in data/
 ```
 

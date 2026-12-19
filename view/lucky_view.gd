@@ -902,13 +902,16 @@ func _show_toast(text: String) -> void:
 	_toast = Ui.panel(Ui.PANEL_HI)
 	_toast.top_level = true
 	_toast.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var w: float = minf(size.x, 900.0)
 	var l: Label = Ui.label(text, Look.CAPTION, Ui.GOOD)
 	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	# A top-level panel gets no width from a parent, so the label needs its own.
+	l.custom_minimum_size = Vector2(w - Ui.PAD * 1.5, 0)
 	_toast.add_child(l)
 	_toast.accessibility_live = DisplayServer.LIVE_POLITE
 	add_child(_toast)
-	var w: float = minf(size.x, 900.0)
 	_toast.custom_minimum_size = Vector2(w, 0)
+	_toast.reset_size()
 	_toast.global_position = global_position + Vector2((size.x - w) * 0.5, 4.0)
 	var toast: PanelContainer = _toast
 	var t: Tween = create_tween()
