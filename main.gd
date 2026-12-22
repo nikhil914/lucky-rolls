@@ -194,11 +194,23 @@ func settings_extras(box: VBoxContainer) -> void:
 		Save.set_value("tip_step", 0)
 		note.text = Str.TIPS_RESET))
 	box.add_child(_secondary(Str.HOW_TO_PLAY, show_help))
+	box.add_child(_secondary(Str.PRIVACY, show_privacy))
 	box.add_child(note)
 
 
 func show_help() -> void:
 	show_sheet(HelpSheet.build(def, close_sheet))
+
+
+func show_privacy() -> void:
+	var rows: Array[Control] = [
+		Ui.label(Str.PRIVACY_TEXT, Look.CAPTION, Ui.TEXT, HORIZONTAL_ALIGNMENT_LEFT),
+		_secondary(Str.PRIVACY_LINK, func() -> void: OS.shell_open(Str.PRIVACY_URL)),
+		Ui.label(Str.CREDITS, Look.LABEL, Ui.MUTED, HORIZONTAL_ALIGNMENT_LEFT),
+		Ui.label(Str.CREDITS_TEXT, Look.CAPTION, Ui.TEXT, HORIZONTAL_ALIGNMENT_LEFT),
+		Ui.label(Engine.get_license_text(), Look.CAPTION - 8, Ui.MUTED, HORIZONTAL_ALIGNMENT_LEFT),
+	]
+	_sheet(Str.PRIVACY, rows, "", 1000.0)
 
 
 func result_head(won: bool) -> String:
@@ -419,7 +431,7 @@ func show_goals() -> void:
 	if p.goals.swapped:
 		rows.append(Ui.label(Str.SWAP_USED, Look.CAPTION, Ui.MUTED))
 	p.store()
-	_sheet(Str.GOALS_TITLE, rows, Str.GOALS_BODY)
+	_sheet(Str.GOALS_TITLE, rows, Str.GOALS_BODY, 600.0)
 
 
 func show_looks() -> void:

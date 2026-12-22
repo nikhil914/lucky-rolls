@@ -43,6 +43,7 @@ func _ready() -> void:
 	add_child(box)
 	_effect = Ui.label("", Look.LABEL, Ui.TEXT)
 	_name = Ui.label("", Look.CAPTION, Ui.MUTED)
+	_name.add_theme_constant_override("line_spacing", -12)
 	for l: Label in [_effect, _name]:
 		l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		l.max_lines_visible = 2

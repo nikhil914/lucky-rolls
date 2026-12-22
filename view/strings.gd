@@ -230,6 +230,13 @@ const HELP_KEYS: String = "Keys: 1 to 5 hold, R reroll, S score, H help, Esc bac
 const HELP_ROW: String = "%d chips × %d mult"
 const CLOSE: String = "Close"
 
+const PRIVACY: String = "Privacy and credits"
+const PRIVACY_TEXT: String = "Lucky Rolls works fully offline. It has no ads, no accounts and no tracking, and it never uses the network. Your progress and settings are saved only on this device."
+const PRIVACY_LINK: String = "Open the privacy policy"
+const PRIVACY_URL: String = "https://nikhil914.github.io/lucky-rolls/privacy/"
+const CREDITS: String = "Credits"
+const CREDITS_TEXT: String = "Made with Godot Engine, MIT licence. Font: Fredoka by The Fredoka Project Authors, SIL Open Font License 1.1."
+
 const DIE_NAMES: Array[String] = ["", "one", "two", "three", "four", "five", "six", "star"]
 const DIE_A11Y: String = "Die %d, %s"
 const HELD: String = "held"
