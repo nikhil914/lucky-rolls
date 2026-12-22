@@ -9,13 +9,13 @@ Everything needed to pick up Lucky Rolls as its own project, without reading the
 | Game | Lucky Rolls |
 | Type | Standalone Android app, portrait |
 | Package | `com.redbrickdev.luckyrolls` |
-| Version | 1.2.0 (version code 3) |
+| Version | 1.2.1 (version code 10201) |
 | Engine | Godot 4.6.3 stable, GDScript, Compatibility renderer |
 | Tests | GUT 9.6.1, kept in `addons/gut` |
 | Code | [nikhil914/lucky-rolls](https://github.com/nikhil914/lucky-rolls), split out of [`apps/lucky_rolls/`](https://github.com/nikhil914/rolling-towers/tree/main/apps/lucky_rolls) in [nikhil914/rolling-towers](https://github.com/nikhil914/rolling-towers) with its history |
 | Latest release | [apps-v1.0.0](https://github.com/nikhil914/rolling-towers/releases/tag/apps-v1.0.0), APK: [lucky-rolls-1.0.0.apk](https://github.com/nikhil914/rolling-towers/releases/download/apps-v1.0.0/lucky-rolls-1.0.0.apk) |
 | All releases | New releases: https://github.com/nikhil914/lucky-rolls/releases. Version 1.0.0 stays on https://github.com/nikhil914/rolling-towers/releases |
-| Status | Released 2026-12-12 as a signed sideload APK. Not on Play yet. |
+| Status | Released 2026-12-12 as a signed sideload APK. Not on Play yet; the release kit is in [store/](store/README.md). |
 
 ## What the game is
 
@@ -63,7 +63,7 @@ All paths are relative to the repository root.
 | Path | What |
 |---|---|
 | `project.godot` | Project settings: 1080x1920 portrait, `canvas_items` stretch, `expand` aspect, autoloads `Save` and `Sfx` |
-| `export_presets.cfg` | One Android preset. Package `com.redbrickdev.luckyrolls`, arm64-v8a and armeabi-v7a, no Gradle build, app data backup off. Exports exclude `tests/*`, `tools/*`, `addons/*` |
+| `export_presets.cfg` | Two presets: **Android** (sideload APK) and **Android Play** (AAB). Package `com.redbrickdev.luckyrolls`, arm64-v8a and armeabi-v7a, app data backup off. Exports exclude `tests/*`, `tools/*`, `addons/*` |
 | `main.tscn`, `main.gd` | Entry scene. `main.gd` extends `Shell` (`kit/shell.gd`) and plugs in the title, levels and game view |
 | `rules/` | Game rules, no Node dependencies: `charm_def.gd` (CharmDef), `hand_def.gd` (HandDef), `run_def.gd` (RunDef), `run_state.gd` (RunState), `scorer.gd` (Scorer) |
 | `view/` | Thin views that draw rules state and forward input: `lucky_view.gd`, the dice stages, `mesh_kit.gd`, `title_die.gd` |
@@ -71,7 +71,7 @@ All paths are relative to the repository root.
 | `tools/` | `make_data.gd` regenerates the balance data. Run with `godot --headless --path . -s res://tools/make_data.gd`. The tuning tables live at the top of that script. `test.sh`, `build_apk.sh` and `shot.sh` (+ `shot.gd`) run the tests, export the APK and take screenshots |
 | `tests/unit/` | GUT tests (83 in 1.2.0): rules, streak, goals, stats, awards and looks, progress and save migration, feel and quality, the 3D stage |
 | `kit/` | Shell shared with the other small games, first copied from [`apps/_kit/`](https://github.com/nikhil914/rolling-towers/tree/main/apps/_kit) in rolling-towers and now kept here: `save.gd` (JSON save in `user://save.json`), `sfx.gd` (synthesised tones and haptics), `shell.gd` (title, level grid, settings, results, Android back), `ui.gd`, `star_row.gd`, Fredoka font and its OFL licence |
-| `icon/` | `icon_192.png`, adaptive `foreground.png` and `background.png` (432x432) |
+| `icon/` | `icon_192.png`, adaptive `foreground.png`, `background.png` and `monochrome.png` (432x432), drawn by `tools/make_store_art.py` |
 
 Also in this repository:
 
@@ -113,10 +113,11 @@ The `daily` key now keeps scored results for 60 days instead of one. A 1.1 save 
 
 Release (signed APK on GitHub):
 
-1. Bump `config/version` in `project.godot` and `version/code` in `export_presets.cfg`.
+1. Bump `config/version` in `project.godot`, and `version/code` in both presets of `export_presets.cfg` to match (1.2.1 is 10201; `tools/build_release.sh` sets it).
 2. Add notes at `docs/release-notes/vX.Y.Z.md`.
 3. Publish a GitHub release with tag `vX.Y.Z`, or run the **Release** workflow by hand with that tag ([Actions](https://github.com/nikhil914/lucky-rolls/actions/workflows/release.yml)). `build: release` signs with the repository secrets `RELEASE_KEYSTORE_BASE64`, `RELEASE_KEYSTORE_PASSWORD`, `RELEASE_KEY_ALIAS`, `RELEASE_KEY_PASSWORD`; `build: debug` makes `com.redbrickdev.luckyrolls.debug` that installs next to the release app.
 4. Without the four secrets in this repository, a `release` build falls back to a debug APK.
+5. A `release` build also makes the Google Play bundle from the **Android Play** preset (Gradle, AAB, target SDK 36) with `tools/build_release.sh` and attaches it. See [store/README.md](store/README.md).
 
 Keep the package name and the signing key. Android only installs an update over an app signed with the same key, and Play never allows a package name change.
 
@@ -137,10 +138,9 @@ Keep the package name and the signing key. Android only installs an update over 
 - Ascension levels (harder targets) after a win.
 - Daily seeded run with a shared seed.
 - More charms and die upgrades.
-- Play Store listing, screenshots, privacy policy page and data safety form (none exist yet for this app).
 
 ## Starter brief for a new project
 
 Paste this as the first message or the project instructions of a new project for this game:
 
-> You are working on **Lucky Rolls**, a small offline Android game in Godot 4.6.3 (GDScript, static typing, Compatibility renderer, portrait 1080x1920), package `com.redbrickdev.luckyrolls`, current version 1.0.0. The code is at https://github.com/nikhil914/lucky-rolls. Read `docs/handoff.md` first. Rules live in `rules/` with no Node dependencies, views in `view/`, balance in `data/*.tres`, GUT tests in `tests/unit/`. Run `tools/test.sh` before every commit; it must pass with no errors or warnings. Follow the project rules in that file.
+> You are working on **Lucky Rolls**, a small offline Android game in Godot 4.6.3 (GDScript, static typing, Compatibility renderer, portrait 1080x1920), package `com.redbrickdev.luckyrolls`, current version 1.2.1. The code is at https://github.com/nikhil914/lucky-rolls. Read `docs/handoff.md` first. Rules live in `rules/` with no Node dependencies, views in `view/`, balance in `data/*.tres`, GUT tests in `tests/unit/`. Run `tools/test.sh` before every commit; it must pass with no errors or warnings. Follow the project rules in that file.

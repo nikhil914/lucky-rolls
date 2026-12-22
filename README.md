@@ -15,6 +15,8 @@ Godot 4.6.3 stable, GDScript with static typing, Compatibility renderer, GUT 9.6
 ```sh
 tools/test.sh               # GUT suite plus a 600-frame headless boot; fails on any error or warning
 tools/build_apk.sh          # unsigned release APK in build/
+tools/build_release.sh      # signed Google Play bundle, see docs/store/README.md
+python3 tools/make_store_art.py   # launcher icons, store icon and feature graphic (needs Pillow)
 tools/shot.sh out.png 1     # screenshot of level 1 under xvfb
 tools/states.sh out/ table looks   # screenshots of set states under xvfb
 tools/perf.sh               # draw calls and triangles for three table states
@@ -34,11 +36,15 @@ godot --headless --path . -s res://tools/make_data.gd   # regenerate the balance
 
 ## Release
 
-1. Bump `config/version` in `project.godot` and `version/code` in `export_presets.cfg`.
+1. Bump `config/version` in `project.godot`, and `version/code` in both presets of `export_presets.cfg` to match (1.2.1 is 10201).
 2. Add `docs/release-notes/vX.Y.Z.md`.
 3. Publish a GitHub release tagged `vX.Y.Z`, or run the **Release** workflow by hand with that tag.
 
-The workflow signs with the repository secrets `RELEASE_KEYSTORE_BASE64`, `RELEASE_KEYSTORE_PASSWORD`, `RELEASE_KEY_ALIAS` and `RELEASE_KEY_PASSWORD`. Use the same key as the 1.0.0 release so installed copies update. Without the secrets it builds a debug APK instead.
+The workflow signs with the repository secrets `RELEASE_KEYSTORE_BASE64`, `RELEASE_KEYSTORE_PASSWORD`, `RELEASE_KEY_ALIAS` and `RELEASE_KEY_PASSWORD`. Use the same key as the 1.0.0 release so installed copies update. Without the secrets it builds a debug APK instead. A signed release also attaches the Google Play bundle (`.aab`).
+
+## Google Play
+
+The steps, listing text, console answers and graphics are in [docs/store](docs/store/README.md). Privacy policy: https://nikhil914.github.io/lucky-rolls/privacy/
 
 The full handoff report, with the rules as built and the project rules, is in [docs/handoff.md](docs/handoff.md).
 
