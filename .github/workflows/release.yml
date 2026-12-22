@@ -13,6 +13,10 @@ on:
         type: choice
         options: [debug, release]
         default: debug
+      publish:
+        description: Untick to only build. The files stay on the run page and no release is made.
+        type: boolean
+        default: true
 
 concurrency:
   group: ${{ github.workflow }}-${{ inputs.tag || github.event.release.tag_name }}
@@ -167,7 +171,19 @@ jobs:
           export GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD="$KEYSTORE_PASSWORD"
           SKIP_TESTS=1 GODOT=~/godot/godot tools/build_release.sh "out/lucky-rolls-${TAG#v}.aab"
 
+      - name: Keep the files without a release
+        if: github.event_name == 'workflow_dispatch' && !inputs.publish
+        uses: actions/upload-artifact@v4
+        with:
+          name: lucky-rolls-${{ env.TAG }}-${{ env.BUILD }}
+          path: |
+            out/*.apk
+            out/*.aab
+          retention-days: 14
+          if-no-files-found: error
+
       - name: Publish
+        if: github.event_name != 'workflow_dispatch' || inputs.publish
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

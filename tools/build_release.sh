@@ -94,6 +94,23 @@ if ! jarsigner -verify "$out" > /dev/null; then
   exit 1
 fi
 keytool -printcert -jarfile "$out" | sed -n '1,3p'
+
+# What the bundle declares: the listing and the data safety answers depend on it.
+manifest=$(mktemp)
+unzip -p "$out" base/manifest/AndroidManifest.xml > "$manifest"
+target=$(grep -aoP 'targetSdkVersion\x1a\x02\K[0-9]{2}' "$manifest" | head -1 || true)
+permissions=$(grep -aoE '[A-Za-z0-9_.]+\.permission\.[A-Z_]+' "$manifest" | sort -u || true)
+rm -f "$manifest"
+echo "Target SDK ${target:-unknown}. Permission names in the manifest:"
+echo "$permissions"
+if [ "$target" != 36 ]; then
+  echo "Expected target SDK 36" >&2
+  exit 1
+fi
+if grep -qE 'INTERNET|AD_ID|ACCESS_NETWORK_STATE' <<< "$permissions"; then
+  echo "The bundle asks for network or advertising access, which the store answers rule out" >&2
+  exit 1
+fi
 if [ "$mode" = check ]; then
   echo "Export check passed, bundle and throwaway key deleted."
 else
