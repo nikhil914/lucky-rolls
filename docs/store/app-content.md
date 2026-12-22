@@ -30,7 +30,7 @@ All functionality is available without special access (no login). The daily run,
 **The simulated gambling question needs care.** Read the exact wording in the console before answering.
 
 - What the game has: five dice, hands named like poker hands (pair, full house), a felt table, "chips" and "mult" as score terms, and coins spent on charms.
-- What it does not have: a stake, a wager, odds, a payout, a casino, or coins that can be bought or cashed out. Coins only come from beating a table.
+- What it does not have: a stake, a wager, odds, a payout, a casino, or coins that can be bought or cashed out. A run starts with 4 coins; more come from beating tables and selling charms, and they end with the run.
 - If the question is about betting or wagering, or games normally played in a casino for stakes: the honest answer is **No**.
 - If the question also covers gambling themes or imagery without betting: answer **Yes** for that part. The likely result is around PEGI 12 or ESRB Teen, which still fits the 13+ audience below.
 
@@ -41,7 +41,7 @@ Basis: `rules/run_state.gd` (coins and shop) and `rules/scorer.gd` (scoring).
 ## Target audience and content
 
 - Target age groups: 13-15, 16-17, 18 and over.
-- If asked whether the store listing could unintentionally appeal to children: **No**. The art is a wooden dice table with no characters.
+- If asked whether the store listing could unintentionally appeal to children: **No**. The art is a wooden dice table with no characters, animals or cartoon animation, which are what Google names as signs of appeal to children.
 
 Leave the under-13 groups out: a dice game with casino-like imagery does not belong in the Families programme.
 
@@ -49,6 +49,8 @@ Leave the under-13 groups out: a dice game with casino-like imagery does not bel
 
 - Does your app collect or share any of the required user data types? **No**
 - Encryption in transit and deletion requests: not applicable, nothing is sent.
+
+The form is required even when nothing is collected, and data that stays on the device does not count as collected.
 
 Basis: the exported app asks only for vibration (no internet permission), Android backup is off, and there is no analytics, ads or crash reporting SDK. Progress is saved in `user://save.json` on the device. Copy result puts text on the clipboard only when the player taps it.
 

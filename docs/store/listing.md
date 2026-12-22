@@ -36,7 +36,7 @@ SOMETHING NEW EACH DAY
 - 18 awards, and dice, felt and rail styles you unlock by playing.
 
 PLAY YOUR WAY
-- No ads and no in-app purchases. Coins are earned in a run and spent in that run.
+- No ads and no in-app purchases. Coins stay inside a run and cannot be bought.
 - Works offline. No account needed.
 - Stop any time and carry on from the same table later.
 - Settings for sound, vibration, reduced motion, screen shake and graphics detail, with a simple flat board for older phones.
@@ -47,12 +47,12 @@ There is no betting in Lucky Rolls and nothing to win or lose outside the game.
 
 - App or game: Game
 - Category: Strategy. Do not pick Casino: that category is for gambling-style games and this has no betting.
-- Tags (up to 5, picked from the list in the console): Strategy, Roguelike, Dice, if they are offered. Skip any casino or gambling tag.
+- Tags (up to 5, picked from the list in the console): Dice, Roguelike, Strategy. All three are on the [published tag list](https://www.apptweak.com/en/aso-blog/complete-list-of-available-google-play-store-tags); the console has the final say. "Offline" and "Single player" are not on it. Skip any casino tag.
 
 ## Contact details
 
 - Email: your developer contact email (required, shown publicly)
-- Website: leave empty while this repository is private
+- Website (optional): https://github.com/nikhil914/lucky-rolls, once this repository is public
 - Privacy policy URL: https://nikhil914.github.io/lucky-rolls/privacy/
 
 ## Graphics (in graphics/)
@@ -62,6 +62,18 @@ There is no betting in Lucky Rolls and nothing to win or lose outside the game.
 | App icon | icon-512.png | 512 x 512, 32-bit PNG |
 | Feature graphic | feature-graphic.png | 1024 x 500, no alpha |
 | Phone screenshots | screenshot-1 to 6 | 1080 x 1920, 9:16, 24-bit PNG without alpha (2 to 8 needed) |
+
+Play asks for alt text with each image (140 characters at most for the feature graphic):
+
+| File | Alt text |
+| --- | --- |
+| feature-graphic.png | Lucky Rolls title beside a dice table with four sixes held on a wooden rail |
+| screenshot-1-table.png | Table 5 of 8 with four sixes held and a four of a kind ready to score |
+| screenshot-2-cleared.png | Chips burst over the dice as a hand beats the table target |
+| screenshot-3-shop.png | Charm shop with three charms for sale and four held |
+| screenshot-4-daily.png | Daily run sheet with a six day streak and past results |
+| screenshot-5-looks.png | Looks sheet with dice styles earned by playing |
+| screenshot-6-title.png | Title screen with the daily run, goals and new run buttons |
 
 Keep screenshot 1, a hand being held at the table, first. The screenshots come from the `store_` states:
 
