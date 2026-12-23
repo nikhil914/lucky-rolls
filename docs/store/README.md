@@ -26,7 +26,7 @@ GODOT=/path/to/godot tools/build_release.sh      # tests, then build/lucky-rolls
 
 `PLAY_BUILD=check tools/build_release.sh` runs the same export with a throwaway key and deletes the result. Never upload a bundle signed with any key but the real one.
 
-`tools/build_release.sh` also prints the target SDK and permissions in the finished bundle, and stops if it could reach the network.
+`tools/build_release.sh` also runs `tools/check_bundle.py` on the finished bundle. It checks the package, version, target SDK, permissions and 16 KB alignment, and stops the build if one is wrong.
 
 The version code comes from `config/version` (1.2.1 becomes 10201), so every Play upload needs a higher `config/version` than the last.
 
