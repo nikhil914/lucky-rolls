@@ -10,8 +10,8 @@ Everything needed to put Lucky Rolls on Google Play.
 
 ## Before the first upload
 
-1. [ ] **Make this repository public** (Settings > Danger Zone > Change visibility). GitHub Actions is blocked by a billing problem while it is private and is free once it is public. A build on your own PC works too, see below.
-2. [ ] **Check the four signing secrets** in Settings > Secrets and variables > Actions: `RELEASE_KEYSTORE_BASE64`, `RELEASE_KEYSTORE_PASSWORD`, `RELEASE_KEY_ALIAS`, `RELEASE_KEY_PASSWORD`. Use the key that signed 1.0.0. The two passwords must be the same, because Godot signs the bundle with one. The first bundle you upload makes this the Play upload key, so back up the keystore and its password outside the repository.
+1. [x] **Repository public and signing secrets set** (23 December 2026): `RELEASE_KEYSTORE_BASE64`, `RELEASE_KEY_ALIAS`, `RELEASE_KEYSTORE_PASSWORD`, `RELEASE_KEY_PASSWORD`. The certificate is `CN=Lucky Rolls, O=Red Brick Dev`, SHA-256 `EB:B1:E8:67:...:FF:E0:DA`. It is a new key, not the one that signed 1.0.0.
+2. [ ] **Back up the key.** Keep the `.jks` file and its password somewhere safe outside this repository. The first bundle you upload makes it the Play upload key.
 3. [ ] **Build.** Merge the pull request, then Actions > Release > Run workflow on `main`, tag `v1.2.1`, build `release`. The release then holds `lucky-rolls-1.2.1.apk` and `lucky-rolls-1.2.1.aab`. If only a `-debug.apk` appears, the secrets are missing. Untick publish to get the files on the run page without making a release.
 4. [ ] **Try the APK on a phone.** Play one run, use the back gesture in a game and on the title, open Settings > Privacy and credits and its link, and look at the launcher icon.
 
@@ -43,7 +43,7 @@ These need you, in the browser. Do them in order.
 5. [ ] **Apply for production.** After the 14 days: Dashboard > Apply for production, and answer the questions about the test. Google says the review usually takes seven days or less.
 6. [ ] **Production release.** Production > Create new release, the same or a newer `.aab`, countries, send for review.
 
-An APK installed from GitHub has to be uninstalled before the Play version goes on, because Google signs the Play version with its own key. Progress in the old copy is lost.
+The 1.0.0 APK has to be uninstalled before 1.2.1 goes on, because the key is different. An APK installed from GitHub also has to be uninstalled before the Play version goes on, because Google signs the Play version with its own key. Progress in the old copy is lost.
 
 ## Play rules checked
 
@@ -53,7 +53,7 @@ Checked on 22 December 2026.
 | --- | --- | --- |
 | New apps target Android 16 (API 36) since 31 August 2026 | Target SDK 36 | [Target API level](https://support.google.com/googleplay/android-developer/answer/11926878) |
 | 16 KB memory pages, since 1 November 2025 | 64-bit libraries in the exported APK are aligned to 16 KB | [16 KB pages](https://android-developers.googleblog.com/2025/05/prepare-play-apps-for-devices-with-16kb-page-size.html) |
-| Android App Bundle | **Android Play** preset, not built yet (see step 1 at the top) | [Create a release](https://support.google.com/googleplay/android-developer/answer/9859348) |
+| Android App Bundle | **Android Play** preset, built and checked on 23 December 2026 | [Create a release](https://support.google.com/googleplay/android-developer/answer/9859348) |
 | Closed test for new personal accounts | Step 4 | [Testing requirements](https://support.google.com/googleplay/android-developer/answer/14151465) |
 | Release notes up to 500 characters | Within limit | [Create a release](https://support.google.com/googleplay/android-developer/answer/9859348) |
 | Name 30, short description 80, full description 4000 characters | 27, 80 and about 1,600 | [Store listing](https://support.google.com/googleplay/android-developer/answer/9859152) |

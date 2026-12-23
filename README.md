@@ -40,7 +40,7 @@ godot --headless --path . -s res://tools/make_data.gd   # regenerate the balance
 2. Add `docs/release-notes/vX.Y.Z.md`.
 3. Publish a GitHub release tagged `vX.Y.Z`, or run the **Release** workflow by hand with that tag.
 
-The workflow signs with the repository secrets `RELEASE_KEYSTORE_BASE64`, `RELEASE_KEYSTORE_PASSWORD`, `RELEASE_KEY_ALIAS` and `RELEASE_KEY_PASSWORD`. Use the same key as the 1.0.0 release so installed copies update. Without the secrets it builds a debug APK instead. A signed release also attaches the Google Play bundle (`.aab`).
+The workflow signs with the repository secrets `RELEASE_KEYSTORE_BASE64`, `RELEASE_KEYSTORE_PASSWORD`, `RELEASE_KEY_ALIAS` and `RELEASE_KEY_PASSWORD`. They hold the Lucky Rolls key made in December 2026. Version 1.0.0 was signed with another key, so uninstall it before installing a later APK. Without the secrets it builds a debug APK instead. A signed release also attaches the Google Play bundle (`.aab`).
 
 ## Google Play
 
