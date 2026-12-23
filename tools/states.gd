@@ -1,13 +1,18 @@
 extends Node
 ## Screenshots of set states, for docs and checks. Args after --: out.png state
 ## States: title, first, table, held, scoring, cleared, shop, results, settings, simple,
-## and the sheets: daily, looks, stats, goals, awards.
+## and the sheets: daily, looks, stats, goals, awards, privacy.
+## A store_ prefix (store_held) shows a later table with a longer play history.
+
+var _store: bool = false
+
 
 func _ready() -> void:
 	var root: Window = get_tree().root
 	var args: PackedStringArray = OS.get_cmdline_user_args()
 	var out: String = args[0]
-	var state: String = args[1]
+	var state: String = args[1].trim_prefix("store_")
+	_store = args[1].begins_with("store_")
 	Save.data = {"version": 1, "stars": {}, "sound": false, "haptics": false, "tip_step": 3}
 	if state == "first":
 		Save.data["tip_step"] = 0
@@ -23,7 +28,7 @@ func _ready() -> void:
 			pass
 		"settings":
 			main.call("show_settings")
-		"looks", "stats", "goals", "awards", "daily":
+		"looks", "stats", "goals", "awards", "daily", "privacy":
 			if main.has_method("show_" + state):
 				main.call("show_" + state)
 		_:
@@ -45,12 +50,16 @@ func _table(main: Node, state: String) -> void:
 	for i: int in 5:
 		run.faces[i] = [6, 6, 6, 6, 3][i]
 	run.die_faces[4] = PackedInt32Array([Scorer.STAR, 2, 3, 4, 5, 6])
+	if _store:
+		run.table = 4
+		run.charms.append(def.charms[8])
+		run.table_score = int(run.target() * 0.45)
 	if state == "held":
 		for i: int in 4:
 			run.held[i] = true
 	if state == "shop":
 		run.coins = 9
-		run.table = 1
+		run.table = 4 if _store else 1
 		run.phase = RunState.Phase.SHOP
 		run.call("_fill_shop")
 	if state == "cleared":
@@ -81,6 +90,26 @@ func _seed_progress() -> void:
 	Save.data["first_run_done"] = true
 	Save.data["best_table"] = 4
 	Save.data["best_hand"] = 412
+	if not _store:
+		return
+	Save.data["stats"] = {"n": {"tables": 64, "hands": 260, "runs": 18, "runs_won": 3, "dailies": 9, "goal_points": 8, "days": 14,
+		"best_streak": 9, "rank_4": 12, "rank_5": 14, "rank_6": 10, "rank_7": 20, "rank_8": 3, "best_hand": 4180, "star_hands": 40,
+		"stars_bought": 15, "full_rack": 5, "charms_seen": 12, "triple_fires": 15, "no_reroll_tables": 15, "spare_tables": 15}}
+	var past: Array[String] = DailyRecord.past_days(Daily.key(Daily.today()), 6)
+	Save.data["streak"] = {"last": past[0], "current": 6, "best": 9, "total": 9, "freezes": 2}
+	var daily: Dictionary = {}
+	for i: int in past.size():
+		daily[past[i]] = {"table": [5, 8, 4, 6, 3, 5][i], "hand": 900, "won": i == 1}
+	Save.data["daily"] = daily
+	var goals: DailyGoals = DailyGoals.new()
+	goals.ensure_day(Daily.key(Daily.today()))
+	for id: String in goals.ids:
+		goals.progress[id] = int(DailyGoals.def(id)["need"])
+	goals.rewarded = true
+	Save.data["goals"] = goals.to_dict()
+	Save.data["looks"] = {"dice": "dice_marble", "felt": "felt_wine"}
+	Save.data["best_table"] = 8
+	Save.data["best_hand"] = 4180
 
 
 func _frames(n: int) -> void:
