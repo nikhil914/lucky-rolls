@@ -135,9 +135,10 @@ jobs:
           mkdir -p out
           version=${TAG#v}
           apk="out/lucky-rolls-$version$suffix.apk"
-          "$tools/zipalign" -f -p 4 "build/lucky_rolls-unsigned.apk" out/aligned.apk
+          "$tools/zipalign" -f -P 16 4 "build/lucky_rolls-unsigned.apk" out/aligned.apk
           "$tools/apksigner" sign "$@" --out "$apk" out/aligned.apk
-          "$tools/apksigner" verify "$apk"
+          "$tools/apksigner" verify --print-certs "$apk"
+          "$tools/zipalign" -c -P 16 4 "$apk"
           rm out/aligned.apk
           if [ "$BUILD" = release ]; then rm -f "$ks"; fi
 
