@@ -138,11 +138,12 @@ func _draw() -> void:
 	var r: Rect2 = Rect2(-Vector2(s, s) * 0.5, Vector2(s, s))
 	var radius: int = int(s * 0.2)
 	draw_style_box(Ui.box(Color(0, 0, 0, 0.35), radius), Rect2(r.position + Vector2(0, s * 0.07 - up), r.size))
-	var body: StyleBoxFlat = Ui.box(Look.IVORY, radius)
+	paint_body(self, r, radius)
 	if held:
-		body.border_color = accent
-		body.set_border_width_all(int(s * 0.055))
-	draw_style_box(body, r)
+		var ring: StyleBoxFlat = Ui.box(Color(0, 0, 0, 0), radius + int(s * 0.05))
+		ring.border_color = accent
+		ring.set_border_width_all(int(s * 0.055))
+		draw_style_box(ring, r.grow(s * 0.05))
 	paint_face(self, Vector2.ZERO, s, _shown, Look.PIP)
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 	var font: Font = get_theme_default_font()
@@ -165,22 +166,34 @@ func _draw() -> void:
 		draw_string(font, Vector2(0, y), _float_text, HORIZONTAL_ALIGNMENT_CENTER, size.x, Look.HEADING, col)
 
 
+## The body of a die: an ivory top over a darker lower lip, like the chamfer of the 3D die.
+static func paint_body(ci: CanvasItem, r: Rect2, radius: int) -> void:
+	ci.draw_style_box(Ui.box(Look.IVORY_SHADE, radius), r)
+	var top: Rect2 = r
+	top.size.y -= r.size.y * 0.07
+	ci.draw_style_box(Ui.box(Look.IVORY, radius), top)
+
+
 ## Draws the face of a die of side s centred at c, pips or star.
 static func paint_face(ci: CanvasItem, c: Vector2, s: float, f: int, ink: Color) -> void:
 	if f == Scorer.STAR:
-		ci.draw_colored_polygon(StarRow.star_points(c, s * 0.36), Look.CHIPS.darkened(0.15))
+		ci.draw_colored_polygon(StarRow.star_points(c, s * 0.4), ink)
+		ci.draw_colored_polygon(StarRow.star_points(c, s * 0.31), Look.CHIPS)
 		return
 	for p: Vector2 in PIPS.get(f, []):
-		ci.draw_circle(c + p * s * 0.27, s * 0.085, ink)
+		var at: Vector2 = c + p * s * 0.265 - Vector2(0.0, s * 0.02)
+		ci.draw_circle(at + Vector2(0.0, s * 0.012), s * 0.1, Look.IVORY_SHADE)
+		ci.draw_circle(at, s * 0.09, ink)
 
 
 ## Draws a whole small die, for guides and the title.
 static func paint_die(ci: CanvasItem, c: Vector2, s: float, f: int, outline: Color = Color(0, 0, 0, 0)) -> void:
 	var r: Rect2 = Rect2(c - Vector2(s, s) * 0.5, Vector2(s, s))
 	ci.draw_style_box(Ui.box(Color(0, 0, 0, 0.3), int(s * 0.2)), Rect2(r.position + Vector2(0, s * 0.06), r.size))
-	var body: StyleBoxFlat = Ui.box(Look.IVORY, int(s * 0.2))
+	paint_body(ci, r, int(s * 0.2))
 	if outline.a > 0.0:
-		body.border_color = outline
-		body.set_border_width_all(maxi(2, int(s * 0.05)))
-	ci.draw_style_box(body, r)
+		var ring: StyleBoxFlat = Ui.box(Color(0, 0, 0, 0), int(s * 0.2))
+		ring.border_color = outline
+		ring.set_border_width_all(maxi(2, int(s * 0.05)))
+		ci.draw_style_box(ring, r)
 	paint_face(ci, c, s, f, Look.PIP)

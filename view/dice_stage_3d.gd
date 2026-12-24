@@ -8,13 +8,20 @@ extends DiceStage
 ## itself), blob shadows under the dice, vertex colours so a few materials serve every
 ## piece, and pooled effects. The rules pick every face; the dice only tumble toward it.
 
-const PITCH: float = 52.0
-const SPACING: float = 1.36
-const FREE_Z: float = -0.2
-const HELD_Z: float = 1.3
-const RAIL_TOP: float = 0.09
-const SHELF_Z: float = -2.62
+const PITCH: float = 57.0
+const SPACING: float = 1.34
+const FREE_Z: float = -0.4
+const HELD_Z: float = 1.26
+const RAIL_TOP: float = 0.15
+const RAIL_DEPTH: float = 1.2
+const SHELF_Z: float = -2.42
 const SHELF_TOP: float = 0.38
+## The felt inside the frame, and the frame around it.
+const FELT_HALF: Vector2 = Vector2(3.5, 1.96)
+const FELT_MID_Z: float = 0.16
+const FRAME_W: float = 0.4
+const FRAME_TOP: float = 0.24
+const BRASS: Color = Color("#c79a4b")
 const TOKEN_TILT: float = -0.6
 const TUMBLE_TIME: float = 0.62
 const SLIDE_TIME: float = 0.17
@@ -24,12 +31,18 @@ const PUSH_TIME: float = 0.45
 const CHIPS: int = 48
 const LABELS: int = 8
 ## Scene bounds used to fit the camera: table, frame and shelf.
-const BOUNDS: AABB = AABB(Vector3(-4.2, -0.3, -3.05), Vector3(8.4, 1.75, 5.85))
+const BOUNDS: AABB = AABB(Vector3(-3.95, -0.2, -2.78), Vector3(7.9, 1.4, 5.35))
 const LEVELS: Dictionary = {
-	"high": {"shadows": true, "msaa": Viewport.MSAA_2X, "scale": 1.0, "chips": 1.0, "idle": true},
-	"balanced": {"shadows": false, "msaa": Viewport.MSAA_2X, "scale": 0.85, "chips": 0.7, "idle": true},
-	"saver": {"shadows": false, "msaa": Viewport.MSAA_DISABLED, "scale": 0.7, "chips": 0.4, "idle": false},
+	"high": {"shadows": true, "msaa": Viewport.MSAA_2X, "scale": 1.0, "chips": 1.0, "idle": true, "detail": 2},
+	"balanced": {"shadows": false, "msaa": Viewport.MSAA_2X, "scale": 0.85, "chips": 0.5, "idle": true, "detail": 1},
+	"saver": {"shadows": false, "msaa": Viewport.MSAA_DISABLED, "scale": 0.7, "chips": 0.25, "idle": false, "detail": 0},
 }
+
+## What a piece of the table is made of, written into UV.x for the table shader.
+const MARK_WOOD: float = 0.0
+const MARK_CLOTH: float = 0.5
+const MARK_BRASS: float = 1.0
+const HIDDEN: Transform3D = Transform3D(Vector3.ZERO, Vector3.ZERO, Vector3.ZERO, Vector3.ZERO)
 
 const BLOB_SHADER: String = """
 shader_type spatial;
@@ -102,6 +115,10 @@ var _wood_mat: StandardMaterial3D
 var _floor_mat: ShaderMaterial
 var _blob_mat: ShaderMaterial
 var _glow_mat: ShaderMaterial
+## Soft shadows, one instance per die, drawn in one call.
+var _blobs: MultiMesh
+var _glows: MultiMesh
+var _halos: MultiMesh
 var _dice: Array[Dictionary] = []
 var _tokens: Array[Dictionary] = []
 var _buttons: Array[Button] = []
@@ -173,21 +190,21 @@ func _ready() -> void:
 
 func _make_materials() -> void:
 	_dice_mat = shader_material(DICE_SHADER)
-	_felt_mat = StandardMaterial3D.new()
-	_felt_mat.vertex_color_use_as_albedo = true
-	_felt_mat.roughness = 0.95
-	_felt_mat.metallic_specular = 0.2
-	_wood_mat = StandardMaterial3D.new()
-	_wood_mat.vertex_color_use_as_albedo = true
-	_wood_mat.roughness = 0.7
-	_wood_mat.metallic_specular = 0.35
-	_wood_mat.rim_enabled = true
-	_wood_mat.rim = 0.2
-	_wood_mat.rim_tint = 0.5
+	_felt_mat = table_material()
+	_wood_mat = table_material()
 	_floor_mat = shader_material(FLOOR_SHADER)
 	_blob_mat = shader_material(BLOB_SHADER)
 	_blob_mat.render_priority = -1
 	_glow_mat = shader_material(GLOW_SHADER)
+
+
+## Matte cloth and satin wood share one look, for the table and the title's mat.
+static func table_material() -> StandardMaterial3D:
+	var m: StandardMaterial3D = StandardMaterial3D.new()
+	m.vertex_color_use_as_albedo = true
+	m.roughness = 0.9
+	m.metallic_specular = 0.25
+	return m
 
 
 static func shader_material(code: String) -> ShaderMaterial:
@@ -213,8 +230,8 @@ func _build_world() -> void:
 	_sun.rotation_degrees = Vector3(-50.0, -35.0, 0.0)
 	_sun.light_color = Color("#ffe6c2")
 	_sun.light_energy = 0.85
-	_sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
-	_sun.directional_shadow_max_distance = 30.0
+	_sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
+	_sun.directional_shadow_max_distance = 32.0
 	_sun.shadow_opacity = 0.7
 	_sun.shadow_blur = 1.5
 	_world.add_child(_sun)
@@ -241,45 +258,81 @@ func _build_world() -> void:
 	_world.add_child(_wood)
 
 
-func _build_wood(rail: Color) -> ArrayMesh:
+func _build_wood(rail: Color, felt: Color) -> ArrayMesh:
 	var st: SurfaceTool = SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var frame: Color = rail.darkened(0.3)
-	var box: Callable = func(size: Vector3, at: Vector3, color: Color, bevel: float) -> void:
-		MeshKit.add_rounded_box(st, Transform3D(Basis.IDENTITY, at), size, bevel, color, 2)
-	box.call(Vector3(8.4, 0.44, 0.34), Vector3(0.0, -0.04, 2.55), frame, 0.12)
-	box.call(Vector3(8.4, 0.44, 0.34), Vector3(0.0, -0.04, -2.2), frame, 0.12)
-	box.call(Vector3(0.34, 0.44, 5.09), Vector3(-4.03, -0.04, 0.175), frame, 0.12)
-	box.call(Vector3(0.34, 0.44, 5.09), Vector3(4.03, -0.04, 0.175), frame, 0.12)
-	# The rail: a low wooden ledge with a lip, where held dice wait.
-	box.call(Vector3(7.3, RAIL_TOP + 0.02, 0.84), Vector3(0.0, RAIL_TOP * 0.5 - 0.01, HELD_Z), rail.darkened(0.12), 0.04)
-	box.call(Vector3(7.3, 0.08, 0.09), Vector3(0.0, RAIL_TOP + 0.03, HELD_Z + 0.44), rail, 0.035)
-	box.call(Vector3(7.3, 0.08, 0.09), Vector3(0.0, RAIL_TOP + 0.03, HELD_Z - 0.44), rail, 0.035)
+	var box: Callable = func(size: Vector3, at: Vector3, color: Color, bevel: float, steps: int = 2) -> void:
+		MeshKit.add_rounded_box(st, Transform3D(Basis.IDENTITY, at), size, bevel, color, steps)
+	var out: Vector2 = FELT_HALF + Vector2.ONE * FRAME_W * 0.5
+	var tall: float = FRAME_TOP + 0.3
+	var mid_y: float = FRAME_TOP - tall * 0.5
+	var frame: Color = rail.darkened(0.12)
+	for side: float in [-1.0, 1.0]:
+		MeshKit.mark(MARK_WOOD, 0.0)
+		box.call(Vector3(out.x * 2.0 + FRAME_W, tall, FRAME_W), Vector3(0.0, mid_y, FELT_MID_Z + out.y * side), frame, 0.13)
+		MeshKit.mark(MARK_WOOD, 1.0)
+		box.call(Vector3(FRAME_W, tall, out.y * 2.0), Vector3(out.x * side, mid_y, FELT_MID_Z), frame, 0.13)
+		# A brass line let into the frame, and a stud on each corner.
+		MeshKit.mark(MARK_BRASS)
+		box.call(Vector3(out.x * 2.0 - 0.3, 0.03, 0.055), Vector3(0.0, FRAME_TOP, FELT_MID_Z + out.y * side), BRASS, 0.012, 1)
+		box.call(Vector3(0.055, 0.03, out.y * 2.0 - 0.3), Vector3(out.x * side, FRAME_TOP, FELT_MID_Z), BRASS, 0.012, 1)
+		for front: float in [-1.0, 1.0]:
+			MeshKit.add_chamfer_cylinder(st, Transform3D(Basis.IDENTITY, Vector3(out.x * side, FRAME_TOP, FELT_MID_Z + out.y * front)), 0.13, 0.08, 0.035, BRASS, 12)
+	# The rail: a raised tray with one felt-lined seat per held die and a brass front edge.
+	MeshKit.mark(MARK_WOOD, 0.0)
+	box.call(Vector3(FELT_HALF.x * 2.0 - 0.12, RAIL_TOP + 0.1, RAIL_DEPTH), Vector3(0.0, RAIL_TOP - (RAIL_TOP + 0.1) * 0.5, HELD_Z), rail, 0.06)
+	MeshKit.mark(MARK_CLOTH)
+	for i: int in count:
+		box.call(Vector3(1.14, 0.02, 1.02), Vector3(_seat_x(i), RAIL_TOP - 0.006, HELD_Z), felt.darkened(0.35), 0.009, 1)
 	# The charm shelf behind the table.
-	box.call(Vector3(7.8, 0.7, 0.62), Vector3(0.0, SHELF_TOP - 0.35, SHELF_Z), rail.darkened(0.15), 0.1)
+	MeshKit.mark(MARK_WOOD, 0.0)
+	box.call(Vector3(7.3, 0.7, 0.62), Vector3(0.0, SHELF_TOP - 0.35, SHELF_Z), rail.darkened(0.06), 0.1)
+	MeshKit.mark(MARK_BRASS)
+	box.call(Vector3(7.0, 0.05, 0.03), Vector3(0.0, SHELF_TOP - 0.13, SHELF_Z + 0.31), BRASS, 0.012, 1)
+	for i: int in 5:
+		MeshKit.add_chamfer_cylinder(st, Transform3D(Basis.IDENTITY, Vector3(_seat_x(i), SHELF_TOP, SHELF_Z)), 0.24, 0.04, 0.015, BRASS.darkened(0.25), 16)
+		MeshKit.mark(MARK_CLOTH)
+		MeshKit.add_chamfer_cylinder(st, Transform3D(Basis.IDENTITY, Vector3(_seat_x(i), SHELF_TOP + 0.012, SHELF_Z)), 0.18, 0.03, 0.01, rail.darkened(0.7), 14)
+		MeshKit.mark(MARK_BRASS)
+	MeshKit.mark()
 	return st.commit()
 
 
+## Seats on the rail and the shelf line up with the dice columns.
+func _seat_x(i: int) -> float:
+	return (i - 2) * SPACING
+
+
+## Many flat quads drawn in one call, each with its own place, size and colour.
+func _quads(n: int, mat: Material) -> MultiMesh:
+	var mm: MultiMesh = MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_colors = true
+	mm.mesh = MeshKit.flat_quad(1.0)
+	mm.instance_count = n
+	for k: int in n:
+		mm.set_instance_transform(k, HIDDEN)
+		mm.set_instance_color(k, Color.WHITE)
+	var node: MultiMeshInstance3D = MultiMeshInstance3D.new()
+	node.multimesh = mm
+	node.material_override = mat
+	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	node.custom_aabb = AABB(Vector3(-6, -1, -6), Vector3(12, 6, 12))
+	_world.add_child(node)
+	return mm
+
+
 func _build_dice() -> void:
+	_blobs = _quads(count, _blob_mat)
+	_glows = _quads(count, _glow_mat)
 	for i: int in count:
 		var mi: MeshInstance3D = MeshInstance3D.new()
 		mi.material_override = _dice_mat
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		_world.add_child(mi)
-		var blob: MeshInstance3D = MeshInstance3D.new()
-		blob.mesh = MeshKit.flat_quad(1.0)
-		blob.material_override = _blob_mat
-		blob.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		_world.add_child(blob)
-		var glow: MeshInstance3D = MeshInstance3D.new()
-		glow.mesh = _glow_mesh(accent)
-		glow.material_override = _glow_mat
-		glow.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		glow.visible = false
-		_world.add_child(glow)
 		var rest: Vector3 = _rest(i, false)
 		_dice.append({
-			"mi": mi, "blob": blob, "glow": glow,
+			"mi": mi,
 			"faces": PackedInt32Array([1, 2, 3, 4, 5, 6]), "face": 1, "shown": 0,
 			"held": false, "scoring": false,
 			"pos": rest, "rot": Quaternion.IDENTITY,
@@ -291,31 +344,14 @@ func _build_dice() -> void:
 		_set_mesh(i)
 
 
-func _glow_mesh(color: Color) -> ArrayMesh:
-	var st: SurfaceTool = SurfaceTool.new()
-	st.create_from(MeshKit.flat_quad(1.0), 0)
-	var arrays: Array = st.commit_to_arrays()
-	var cols: PackedColorArray = []
-	for k: int in (arrays[Mesh.ARRAY_VERTEX] as PackedVector3Array).size():
-		cols.append(color)
-	arrays[Mesh.ARRAY_COLOR] = cols
-	var m: ArrayMesh = ArrayMesh.new()
-	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
-	return m
-
-
 func _build_tokens() -> void:
+	_halos = _quads(5, _glow_mat)
 	for i: int in 5:
 		var mi: MeshInstance3D = MeshInstance3D.new()
 		mi.material_override = _dice_mat
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		_world.add_child(mi)
-		var halo: MeshInstance3D = MeshInstance3D.new()
-		halo.material_override = _glow_mat
-		halo.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		halo.visible = false
-		_world.add_child(halo)
-		_tokens.append({"mi": mi, "halo": halo, "kind": -1, "fire": -1.0, "empty": true})
+		_tokens.append({"mi": mi, "fire": -1.0, "empty": true})
 	set_charms([] as Array[CharmDef])
 
 
@@ -323,7 +359,7 @@ func _build_chips() -> void:
 	var mm: MultiMesh = MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
 	mm.use_colors = true
-	mm.mesh = MeshKit.chamfer_cylinder(0.16, 0.05, 0.015, Color.WHITE, 14)
+	mm.mesh = MeshKit.gem(0.17)
 	mm.instance_count = CHIPS
 	mm.visible_instance_count = 0
 	_chips = MultiMeshInstance3D.new()
@@ -343,6 +379,8 @@ func apply_quality(level: String) -> void:
 		return
 	var q: Dictionary = LEVELS[quality]
 	_sun.shadow_enabled = bool(q["shadows"])
+	for i: int in _dice.size():
+		_set_mesh(i)
 	_vp.msaa_3d = q["msaa"]
 	# Compatibility in 4.6 honours scaling_3d_scale with the bilinear mode.
 	_vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
@@ -354,9 +392,9 @@ func apply_look(style: Dictionary) -> void:
 	if _felt == null:
 		return
 	var felt: Color = style.get("felt", Color("#1f4a42"))
-	_felt.mesh = MeshKit.rounded_box(Vector3(7.9, 0.24, 4.6), 0.08, felt, 2)
-	_felt.position = Vector3(0.0, -0.12, 0.175)
-	_wood.mesh = _build_wood(style.get("rail", Color("#8f5f33")))
+	_felt.mesh = MeshKit.rounded_box(Vector3(FELT_HALF.x * 2.0 + 0.1, 0.2, FELT_HALF.y * 2.0 + 0.1), 0.02, felt, 1)
+	_felt.position = Vector3(0.0, -0.1, FELT_MID_Z)
+	_wood.mesh = _build_wood(style.get("rail", Color("#8f5f33")), felt)
 	var gloss: bool = bool(style.get("gloss", false))
 	_dice_mat.set_shader_parameter("rough", 0.3 if gloss else 0.6)
 	_dice_mat.set_shader_parameter("spec", 0.62 if gloss else 0.45)
@@ -374,7 +412,7 @@ func _set_mesh(i: int) -> void:
 	var mi: MeshInstance3D = d["mi"]
 	var body: Color = look_style.get("dice", Look.IVORY)
 	var pip: Color = look_style.get("pips", Look.PIP)
-	mi.mesh = MeshKit.die(d["faces"], body, pip, Look.CHIPS.darkened(0.1), float(look_style.get("grain", 0.0)))
+	mi.mesh = MeshKit.die(d["faces"], body, pip, Look.CHIPS.darkened(0.1), float(look_style.get("grain", 0.0)), int(LEVELS[quality]["detail"]))
 
 
 # The stage interface
@@ -517,17 +555,14 @@ func set_charms(charms: Array[CharmDef]) -> void:
 	for i: int in _tokens.size():
 		var t: Dictionary = _tokens[i]
 		var mi: MeshInstance3D = t["mi"]
-		var halo: MeshInstance3D = t["halo"]
-		if i < charms.size():
+		mi.visible = i < charms.size()
+		if mi.visible:
 			var c: CharmDef = charms[i]
 			mi.mesh = MeshKit.token(Look.role_icon(c.kind), Look.role_color(c.kind))
-			halo.mesh = _glow_mesh(Look.role_color(c.kind))
-			t["empty"] = false
-		else:
-			mi.mesh = MeshKit.chamfer_cylinder(0.2, 0.08, 0.03, Color("#3a3f4f"), 18)
-			t["empty"] = true
+			_halos.set_instance_color(i, Look.role_color(c.kind))
+		t["empty"] = not mi.visible
 		t["fire"] = -1.0
-		halo.visible = false
+		_halos.set_instance_transform(i, HIDDEN)
 		_place_token(i)
 
 
@@ -734,17 +769,13 @@ func _place_die(i: int) -> void:
 	var s: Vector3 = Vector3(1.0 + sq * 0.12, 1.0 - sq * 0.15, 1.0 + sq * 0.12) * pulse
 	var basis: Basis = Basis(d["rot"])
 	mi.transform = Transform3D(Basis.from_scale(s) * basis, pos + Vector3(0.0, hop_y - (1.0 - s.y) * 0.5, 0.0))
-	var blob: MeshInstance3D = d["blob"]
 	var ground: float = RAIL_TOP if bool(d["held"]) and float(d["tumble"]) < 0.0 else 0.0
 	var height: float = maxf(0.0, pos.y + hop_y - 0.5 - ground)
 	var bs: float = 1.5 * clampf(1.0 - height * 0.35, 0.45, 1.0)
-	blob.transform = Transform3D(Basis.from_scale(Vector3(bs, 1.0, bs)), Vector3(pos.x + 0.06, ground + 0.004, pos.z + 0.08))
-	var glow: MeshInstance3D = d["glow"]
-	var lit: float = float(d["lit"])
-	glow.visible = lit > 0.01
-	if glow.visible:
-		var gs: float = 1.55 * lit
-		glow.transform = Transform3D(Basis.from_scale(Vector3(gs, 1.0, gs)), Vector3(pos.x, RAIL_TOP + 0.006, HELD_Z))
+	_blobs.set_instance_transform(i, Transform3D(Basis.from_scale(Vector3(bs, 1.0, bs)), Vector3(pos.x + 0.06, ground + 0.008, pos.z + 0.08)))
+	var gs: float = 1.55 * float(d["lit"])
+	_glows.set_instance_color(i, accent)
+	_glows.set_instance_transform(i, Transform3D(Basis.from_scale(Vector3(gs, 1.0, gs)), Vector3(pos.x, RAIL_TOP + 0.012, HELD_Z)))
 
 
 func _place_all() -> void:
@@ -756,15 +787,12 @@ func _place_all() -> void:
 
 
 func _token_home(i: int) -> Vector3:
-	return Vector3((i - 2) * SPACING, SHELF_TOP + 0.42, SHELF_Z + 0.04)
+	return Vector3(_seat_x(i), SHELF_TOP + 0.42, SHELF_Z + 0.04)
 
 
 func _place_token(i: int) -> void:
 	var t: Dictionary = _tokens[i]
 	var mi: MeshInstance3D = t["mi"]
-	if bool(t["empty"]):
-		mi.transform = Transform3D(Basis.IDENTITY, Vector3((i - 2) * SPACING, SHELF_TOP + 0.04, SHELF_Z))
-		return
 	mi.transform = Transform3D(Basis(Vector3.RIGHT, TOKEN_TILT), _token_home(i))
 
 
@@ -773,7 +801,6 @@ func _advance_token(i: int, dt: float, idle: bool) -> void:
 	if bool(t["empty"]):
 		return
 	var mi: MeshInstance3D = t["mi"]
-	var halo: MeshInstance3D = t["halo"]
 	var home: Vector3 = _token_home(i)
 	var yaw: float = sin(clock.time * 0.9 + i * 1.3) * 0.12 if idle else 0.0
 	var lift: float = 0.0
@@ -786,12 +813,11 @@ func _advance_token(i: int, dt: float, idle: bool) -> void:
 		else:
 			lift = sin(k * PI) * 0.35
 			spin = (1.0 - pow(1.0 - k, 3.0)) * TAU
-		halo.visible = true
 		var hs: float = 2.4 * sin(k * PI)
-		halo.transform = Transform3D(Basis(Vector3.RIGHT, TOKEN_TILT + PI * 0.5).scaled(Vector3(hs, 1.0, hs)), home + Vector3(0, lift, -0.12))
+		_halos.set_instance_transform(i, Transform3D(Basis(Vector3.RIGHT, TOKEN_TILT + PI * 0.5) * Basis.from_scale(Vector3(hs, 1.0, hs)), home + Vector3(0, lift, -0.12)))
 		if k >= 1.0:
 			t["fire"] = -1.0
-			halo.visible = false
+			_halos.set_instance_transform(i, HIDDEN)
 	mi.transform = Transform3D(Basis(Vector3.UP, yaw + spin) * Basis(Vector3.RIGHT, TOKEN_TILT), home + Vector3(0.0, lift, 0.0))
 
 

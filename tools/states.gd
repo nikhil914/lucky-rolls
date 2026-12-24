@@ -3,6 +3,9 @@ extends Node
 ## States: title, first, table, held, scoring, cleared, shop, results, settings, simple,
 ## and the sheets: daily, looks, stats, goals, awards, privacy.
 ## A store_ prefix (store_held) shows a later table with a longer play history.
+## Environment: GFX sets the graphics level (high, balanced, saver, simple), CALM=1 turns
+## reduce motion on, LOOK=dice,pips,felt,rail equips looks by id without their slot
+## prefix (LOOK=maple,ruby,wine,cherry), WAIT sets the frames before a scoring shot.
 
 var _store: bool = false
 
@@ -20,6 +23,11 @@ func _ready() -> void:
 		_seed_progress()
 	if state == "simple":
 		Save.data["graphics"] = "simple"
+	if OS.get_environment("GFX") != "":
+		Save.data["graphics"] = OS.get_environment("GFX")
+	if OS.get_environment("CALM") == "1":
+		Save.data["reduce_motion"] = true
+	_equip(OS.get_environment("LOOK"))
 	var main: Node = load("res://main.tscn").instantiate()
 	root.add_child.call_deferred(main)
 	await _frames(10)
@@ -28,7 +36,7 @@ func _ready() -> void:
 			pass
 		"settings":
 			main.call("show_settings")
-		"looks", "stats", "goals", "awards", "daily", "privacy":
+		"looks", "stats", "goals", "awards", "daily", "privacy", "help":
 			if main.has_method("show_" + state):
 				main.call("show_" + state)
 		_:
@@ -75,13 +83,30 @@ func _table(main: Node, state: String) -> void:
 		# Slow time down so the shot lands mid-animation on a slow software renderer.
 		Engine.time_scale = 0.25
 		view.call("_on_play")
-		await _frames(30 if state == "cleared" else 14)
+		var wait: String = OS.get_environment("WAIT")
+		await _frames(int(wait) if wait != "" else (30 if state == "cleared" else 14))
 	if state == "results":
 		run.phase = RunState.Phase.OVER
 		run.table = 3
 		run.best_hand = 412
 		view.call("_finish")
 		await _frames(20)
+
+
+## Wears the given looks, with the play history that unlocks them.
+func _equip(ids: String) -> void:
+	if ids == "":
+		return
+	var worn: Dictionary = {}
+	var parts: PackedStringArray = ids.split(",")
+	for k: int in mini(parts.size(), Looks.SLOTS.size()):
+		worn[Looks.SLOTS[k]] = "%s_%s" % [Looks.SLOTS[k], parts[k]]
+	Save.data["looks"] = worn
+	var stats: Dictionary = Save.data.get("stats", {"n": {}})
+	for it: Dictionary in Looks.ITEMS:
+		if str(it["stat"]) != "":
+			stats["n"][str(it["stat"])] = maxi(int(stats["n"].get(str(it["stat"]), 0)), int(it["need"]))
+	Save.data["stats"] = stats
 
 
 ## Some play history, so sheets and the title show filled rows.
