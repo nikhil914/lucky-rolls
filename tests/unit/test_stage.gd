@@ -134,6 +134,8 @@ func test_switching_to_simple_board_and_back_keeps_the_run() -> void:
 	view.rebuild_board()
 	assert_true(view.board() is DiceStage3D)
 	assert_eq(RunSnapshot.to_dict(view.run), before)
+	# Lets the tiles and panels of the two rebuilds be freed before the orphan count.
+	await wait_physics_frames(2)
 
 
 func test_held_dice_stay_put_while_the_rest_roll() -> void:

@@ -11,7 +11,10 @@ var total: int = 4:
 		total = v
 		custom_minimum_size = Vector2(total * 44, 44)
 		queue_redraw()
-var color: Color = Ui.TEXT
+var color: Color = Ui.TEXT:
+	set(v):
+		color = v
+		queue_redraw()
 
 
 func _ready() -> void:
@@ -20,9 +23,11 @@ func _ready() -> void:
 
 
 func _draw() -> void:
+	var b: ShapeBatch = ShapeBatch.new()
 	for i: int in total:
 		var c: Vector2 = Vector2(22 + i * 44, size.y * 0.5)
 		if i < filled:
-			draw_circle(c, 15.0, color)
+			b.disc(c, 15.0, color)
 		else:
-			draw_arc(c, 13.0, 0, TAU, 24, Ui.MUTED, 4.0, true)
+			b.ring(c, 13.0, 4.0, Ui.MUTED)
+	b.draw(self)

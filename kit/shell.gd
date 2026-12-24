@@ -3,7 +3,6 @@ extends Control
 ## Base main scene: title, level grid, settings, game host, results and back handling.
 ## Each app extends this and overrides the hooks in the first block.
 
-const TOP_SAFE: int = 90
 const LEVEL_COLUMNS: int = 4
 const LEVEL_TILE: int = 210
 
@@ -124,14 +123,29 @@ func _ready() -> void:
 	add_child(bg)
 	_root = MarginContainer.new()
 	_root.set_anchors_preset(Control.PRESET_FULL_RECT)
-	for side: String in ["left", "right", "bottom"]:
-		_root.add_theme_constant_override("margin_" + side, Ui.PAD)
-	_root.add_theme_constant_override("margin_top", TOP_SAFE)
 	add_child(_root)
+	_fit_safe_area()
+	resized.connect(_fit_safe_area)
 	first_screen()
 
 
+## Keeps content clear of the camera cutout and the gesture bar.
+func _fit_safe_area() -> void:
+	set_safe_area(DisplayServer.window_get_size(), DisplayServer.get_display_safe_area(), OS.has_feature("mobile"))
+
+
+func set_safe_area(window: Vector2i, safe: Rect2i, phone: bool) -> void:
+	var m: Vector4 = Ui.safe_margins(get_viewport_rect().size, window, safe, phone)
+	var k: int = 0
+	for side: String in ["left", "top", "right", "bottom"]:
+		_root.add_theme_constant_override("margin_" + side, ceili(m[k]))
+		k += 1
+
+
 func _notification(what: int) -> void:
+	# Insets can change while the app is away, for example after a fold or a mode switch.
+	if what == NOTIFICATION_APPLICATION_RESUMED and _root != null:
+		_fit_safe_area()
 	if what == NOTIFICATION_WM_GO_BACK_REQUEST:
 		go_back()
 
@@ -358,6 +372,7 @@ func _set_screen(name: String) -> void:
 	_game = null
 	_title_label = null
 	Ui.clear(_root)
+	_fit_safe_area()
 
 
 func _top_bar(title: String, on_back: Callable, action: Control = null) -> HBoxContainer:

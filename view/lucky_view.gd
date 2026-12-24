@@ -41,6 +41,7 @@ var _last_l: Label
 var _readout: Button
 var _counter_row: HBoxContainer
 var _hand_l: Label
+var _formula: HBoxContainer
 var _chips_l: Label
 var _mult_l: Label
 var _total_l: Label
@@ -109,6 +110,7 @@ func _counters() -> HBoxContainer:
 	row.add_child(Ui.spacer())
 	row.add_child(GlyphView.make("loop", Look.REROLL))
 	_rerolls_l = _tag("", Look.LABEL, Ui.TEXT)
+	_steady(_rerolls_l, "0", Look.LABEL)
 	row.add_child(_rerolls_l)
 	row.add_child(_tag(Str.REROLLS, Look.CAPTION, Ui.MUTED))
 	row.add_child(Ui.spacer())
@@ -117,6 +119,18 @@ func _counters() -> HBoxContainer:
 	row.add_child(_coins_l)
 	row.add_child(_tag(Str.COINS, Look.CAPTION, Ui.MUTED))
 	return row
+
+
+## Holds a number's place at its widest, so its neighbours stay still while it changes.
+func _steady(l: Label, text: String, font_size: int) -> void:
+	l.custom_minimum_size.x = Ui.steady_width(get_theme_default_font(), text, font_size)
+
+
+## Makes room for the numbers a hand will count up to.
+func _steady_formula(chips: int, mult: float, total: int) -> void:
+	_steady(_chips_l, str(chips), Look.HEADING)
+	_steady(_mult_l, Str.num(mult), Look.HEADING)
+	_steady(_total_l, str(total), Look.HEADING)
 
 
 ## A one-line label that never wraps, for numbers and short tags.
@@ -215,6 +229,7 @@ func _refresh_head(animate_meter: bool = false) -> void:
 	_hands.accessibility_name = "%d %s" % [run.hands_left, Str.HANDS]
 	_rerolls_l.text = str(run.rerolls_left)
 	_coins_l.text = str(run.coins)
+	_steady(_coins_l, _coins_l.text, Look.LABEL)
 
 
 func _refresh_charms() -> void:
@@ -305,11 +320,8 @@ func _show_roll(after_score: bool, roll_in: bool = true) -> void:
 	var buttons: HBoxContainer = Ui.hbox()
 	_reroll = Ui.button("", _on_reroll)
 	_reroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_reroll.add_theme_stylebox_override("normal", Ui.box(Ui.PANEL_HI))
-	_reroll.add_theme_stylebox_override("hover", Ui.box(Ui.PANEL_HI.lightened(0.08)))
-	for key: String in ["font_color", "font_hover_color", "font_focus_color", "font_pressed_color"]:
-		_reroll.add_theme_color_override(key, Ui.TEXT)
-	_play = Ui.button(Str.SCORE_BTN, _on_play)
+	Ui.raise_button(_reroll, Ui.PANEL_HI, Ui.TEXT)
+	_play = _action(Str.SCORE_BTN, _on_play)
 	_play.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	buttons.add_child(_reroll)
 	buttons.add_child(_play)
@@ -324,6 +336,11 @@ func _show_roll(after_score: bool, roll_in: bool = true) -> void:
 	_update_coach()
 	if _watch != null:
 		_watch.reset()
+
+
+## A raised button in the accent colour, for play and the shop.
+func _action(text: String, on_press: Callable, min_w: float = 0.0) -> Button:
+	return Ui.raise_button(Ui.button(text, on_press, min_w), accent, Ui.BG)
 
 
 func _make_readout() -> Button:
@@ -346,10 +363,13 @@ func _make_readout() -> Button:
 	_hand_l = Ui.label("", Look.TITLE, Ui.TEXT)
 	box.add_child(_hand_l)
 	var formula: HBoxContainer = Ui.hbox(14)
+	_formula = formula
 	formula.alignment = BoxContainer.ALIGNMENT_CENTER
 	_chips_l = _tag("", Look.HEADING, Look.CHIPS)
 	_mult_l = _tag("", Look.HEADING, Look.MULT)
 	_total_l = _tag("", Look.HEADING, Ui.TEXT)
+	_chips_l.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_total_l.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	formula.add_child(_chips_l)
 	formula.add_child(_tag("×", Look.HEADING, Ui.MUTED))
 	formula.add_child(_mult_l)
@@ -396,10 +416,10 @@ func _on_landed(_i: int) -> void:
 
 
 func _hide_readout() -> void:
+	# The sum goes blank but keeps its place, so nothing jumps when the dice land.
 	_hand_l.text = "…"
-	_chips_l.text = ""
-	_mult_l.text = ""
-	_total_l.text = ""
+	_formula.modulate.a = 0.0
+	_set_status(" ", Ui.MUTED)
 
 
 func _update_readout() -> void:
@@ -410,6 +430,8 @@ func _update_readout() -> void:
 	_chips_l.text = str(p["chips"])
 	_mult_l.text = Str.num(float(p["mult"]))
 	_total_l.text = str(p["total"])
+	_formula.modulate.a = 1.0
+	_steady_formula(int(p["chips"]), float(p["mult"]), int(p["total"]))
 	var remaining: int = maxi(0, run.target() - run.table_score)
 	var total: int = int(p["total"])
 	if total >= remaining:
@@ -542,6 +564,8 @@ func _animate_score(steps: Dictionary, score_before: int, target: int) -> void:
 	_anim_mult = float(steps["base_mult"])
 	_hand_l.text = str(steps["title"])
 	_total_l.text = "…"
+	_formula.modulate.a = 1.0
+	_steady_formula(int(steps["chips"]), float(steps["mult"]), int(steps["total"]))
 	_show_anim_numbers()
 	for i: int in RunState.DICE:
 		var is_scoring: bool = (steps["dice"] as Array).any(func(d: Dictionary) -> bool: return int(d["index"]) == i)
@@ -771,7 +795,9 @@ func _show_shop() -> void:
 	var wallet: PanelContainer = Ui.panel(Ui.PANEL_HI)
 	var wallet_row: HBoxContainer = Ui.hbox(12)
 	wallet_row.add_child(GlyphView.make("coin", Look.CHIPS, 52.0))
-	wallet_row.add_child(_tag(str(run.coins), Look.HEADING, Ui.TEXT))
+	var wallet_l: Label = _tag(str(run.coins), Look.HEADING, Ui.TEXT)
+	_steady(wallet_l, wallet_l.text, Look.HEADING)
+	wallet_row.add_child(wallet_l)
 	wallet.add_child(wallet_row)
 	wallet.accessibility_name = "%d %s" % [run.coins, Str.COINS]
 	wallet.focus_mode = Control.FOCUS_NONE
@@ -793,7 +819,7 @@ func _show_shop() -> void:
 	list.add_child(_owned_row())
 	if _sell_pick >= 0 and _sell_pick < run.charms.size():
 		var c: CharmDef = run.charms[_sell_pick]
-		var sell: Button = Ui.button(Str.SELL % [c.title, c.price / 2], func() -> void:
+		var sell: Button = _action(Str.SELL % [c.title, c.price / 2], func() -> void:
 			run.sell(_sell_pick)
 			_sell_pick = -1
 			Sfx.play("coin")
@@ -804,7 +830,7 @@ func _show_shop() -> void:
 		list.add_child(Ui.label(Str.TAP_TO_SELL, Look.CAPTION, Ui.MUTED))
 	list.add_child(_section(Str.EXTRAS))
 	var extras: HBoxContainer = Ui.hbox()
-	var reroll: Button = Ui.button(Str.NEW_CHARMS % run.def.shop_reroll_price, func() -> void:
+	var reroll: Button = _action(Str.NEW_CHARMS % run.def.shop_reroll_price, func() -> void:
 		if run.reroll_shop():
 			Sfx.play("coin")
 			_shop_note = ""
@@ -814,7 +840,7 @@ func _show_shop() -> void:
 		_show_shop())
 	reroll.disabled = run.coins < run.def.shop_reroll_price
 	reroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var star: Button = Ui.button(Str.STAR_FACE % run.def.star_face_price, func() -> void:
+	var star: Button = _action(Str.STAR_FACE % run.def.star_face_price, func() -> void:
 		var d: int = run.buy_star_face()
 		if d >= 0:
 			progress.star_face()
@@ -841,7 +867,7 @@ func _show_shop() -> void:
 		list.add_child(Ui.label(_shop_note, Look.LABEL, Ui.GOOD))
 	scroll.add_child(list)
 	_stage.add_child(scroll)
-	var next: Button = Ui.button(Str.NEXT_TABLE % run.target(), func() -> void:
+	var next: Button = _action(Str.NEXT_TABLE % run.target(), func() -> void:
 		run.leave_shop()
 		rerolls_used = 0
 		_seen_offers.clear()
@@ -880,7 +906,7 @@ func _offer_card(list: VBoxContainer, i: int) -> Button:
 	elif run.coins < c.price:
 		label = Str.NEED % c.price
 	var idx: int = i
-	var b: Button = Ui.button(label, func() -> void:
+	var b: Button = _action(label, func() -> void:
 		if run.buy(idx):
 			progress.bought_charm(run.charms.size())
 			progress.store()

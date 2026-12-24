@@ -1117,7 +1117,7 @@ func _draw_overlay() -> void:
 		var k: float = t / FLOAT_TIME
 		var col: Color = Look.CHIPS
 		col.a = 1.0 - k * k
-		var y: float = r.position.y - 12.0 - k * r.size.y * 0.5
+		var y: float = r.position.y - 10.0 - k * r.size.y * 0.22
 		_overlay.draw_string_outline(font, Vector2(r.position.x - 40.0, y), str(l["text"]), HORIZONTAL_ALIGNMENT_CENTER, r.size.x + 80.0, Look.HEADING, 8, Color(0, 0, 0, col.a * 0.6))
 		_overlay.draw_string(font, Vector2(r.position.x - 40.0, y), str(l["text"]), HORIZONTAL_ALIGNMENT_CENTER, r.size.x + 80.0, Look.HEADING, col)
 

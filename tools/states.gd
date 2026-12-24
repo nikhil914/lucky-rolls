@@ -5,7 +5,7 @@ extends Node
 ## A store_ prefix (store_held) shows a later table with a longer play history.
 ## Environment: GFX sets the graphics level (high, balanced, saver, simple), CALM=1 turns
 ## reduce motion on, LOOK=dice,pips,felt,rail equips looks by id without their slot
-## prefix (LOOK=maple,ruby,wine,cherry), WAIT sets the frames before a scoring shot.
+## prefix (LOOK=maple,ruby,midnight,cherry), CUTOUT=1 pretends to be a phone with insets, WAIT sets the frames before a scoring shot.
 
 var _store: bool = false
 
@@ -41,6 +41,9 @@ func _ready() -> void:
 				main.call("show_" + state)
 		_:
 			await _table(main, state)
+	if OS.get_environment("CUTOUT") == "1":
+		# A 1080x2400 phone with a 110 px camera cutout and a 63 px gesture bar.
+		main.call("set_safe_area", Vector2i(1080, 2400), Rect2i(0, 110, 1080, 2400 - 173), true)
 	await _frames(12)
 	root.get_texture().get_image().save_png(out)
 	get_tree().quit()
