@@ -42,8 +42,9 @@ const DUST_TIME: float = 0.38
 const LABELS: int = 8
 ## Scene bounds used to fit the camera: table, frame and shelf.
 const BOUNDS: AABB = AABB(Vector3(-3.95, -0.2, -2.78), Vector3(7.9, 1.4, 5.35))
-## roll: seconds from toss to rest. sparks and dust: share of the pools in use. big: sparks,
-## camera push and shake for a big hand that does not clear the table.
+## roll: seconds from toss to rest. sparks: share of the pool in a burst. dust: puffs per
+## landing die. big: a big hand gets sparks even if the table goes on. shake: shake and
+## camera push.
 const LEVELS: Dictionary = {
 	"high": {"msaa": Viewport.MSAA_2X, "scale": 1.0, "idle": true, "detail": 2, "roll": 0.6, "sparks": 1.0, "dust": 3, "big": true, "shake": true},
 	"balanced": {"msaa": Viewport.MSAA_2X, "scale": 0.85, "idle": true, "detail": 1, "roll": 0.52, "sparks": 0.5, "dust": 1, "big": true, "shake": false},

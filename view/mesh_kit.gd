@@ -191,8 +191,8 @@ static func die(faces: PackedInt32Array, body: Color, pip: Color, star: Color, g
 		var f: int = faces[slot] if slot < faces.size() else slot + 1
 		var origin: Vector3 = n * 0.5
 		if f == Scorer.STAR:
-			_add_star(st, origin, n, u, v, 0.37, 0.012, pip)
-			_add_star(st, origin, n, u, v, 0.29, 0.04, star)
+			_add_star(st, origin, n, u, v, 0.37, 0.005, pip)
+			_add_star(st, origin, n, u, v, 0.29, 0.012, star)
 			continue
 		var spots: Array = DieView.PIPS.get(f, [])
 		for p: Vector2 in spots:
@@ -247,7 +247,7 @@ static func _on_die(p: Vector3, lift: float) -> Vector3:
 	return c + (p - c).normalized() * (DIE_BEVEL + lift)
 
 
-## A raised five-point star.
+## A five-point star, barely raised: from the side a thick one shows as a stray sliver.
 static func _add_star(st: SurfaceTool, c: Vector3, n: Vector3, u: Vector3, v: Vector3, r: float, height: float, color: Color) -> void:
 	var ring: Array[Vector3] = []
 	for k: int in 10:

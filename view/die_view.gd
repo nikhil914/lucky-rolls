@@ -200,10 +200,12 @@ static func paint_face(ci: CanvasItem, c: Vector2, s: float, f: int, ink: Color)
 		ci.draw_colored_polygon(StarRow.star_points(c, s * 0.4), ink)
 		ci.draw_colored_polygon(StarRow.star_points(c, s * 0.31), Look.CHIPS)
 		return
+	var b: ShapeBatch = ShapeBatch.new()
 	for p: Vector2 in PIPS.get(f, []):
 		var at: Vector2 = c + p * s * 0.265 - Vector2(0.0, s * 0.02)
-		ci.draw_circle(at + Vector2(0.0, s * 0.012), s * 0.1, Look.IVORY_SHADE)
-		ci.draw_circle(at, s * 0.09, ink)
+		b.disc(at + Vector2(0.0, s * 0.012), s * 0.1, Look.IVORY_SHADE)
+		b.disc(at, s * 0.09, ink)
+	b.draw(ci)
 
 
 ## Draws a whole small die, for guides and the title.

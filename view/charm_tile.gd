@@ -103,15 +103,15 @@ func _draw() -> void:
 		draw_circle(size * 0.5, 10.0, Ui.PANEL_HI)
 		return
 	var role: Color = Look.role_color(charm.kind)
-	var base: StyleBoxFlat = Ui.box(Ui.PANEL_HI.darkened(0.4), 24)
+	var sink: float = LIP * 0.75 if is_pressed() else 0.0
+	var card: StyleBoxFlat = Ui.box(Ui.PANEL_HI, 24)
+	card.border_color = Ui.PANEL_HI.darkened(0.4)
+	card.border_width_bottom = int(LIP - sink)
 	if fired:
-		base.shadow_color = Color(role, 0.45)
-		base.shadow_size = int(8.0 + maxf(0.0, pulse_amount) * 14.0)
-	draw_style_box(base, r)
-	r.size.y -= LIP
-	if is_pressed():
-		r.position.y += LIP * 0.75
-	draw_style_box(Ui.box(Ui.PANEL_HI, 24), r)
+		card.shadow_color = Color(role, 0.45)
+		card.shadow_size = int(8.0 + maxf(0.0, pulse_amount) * 14.0)
+	draw_style_box(card, Rect2(0.0, sink, r.size.x, r.size.y - sink))
+	r = Rect2(0.0, sink, r.size.x, r.size.y - LIP)
 	var band: Rect2 = Rect2(r.position, Vector2(r.size.x, size.y * 0.27))
 	var band_box: StyleBoxFlat = Ui.box(role, 24)
 	band_box.corner_radius_bottom_left = 0
