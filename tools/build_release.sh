@@ -17,7 +17,7 @@
 # the key, so nothing that could become the Play upload key is left behind.
 #
 # The version name is config/version in project.godot and the version code is
-# derived from it (1.2.1 becomes 10201), so bump only config/version.
+# derived from it (1.3.0 becomes 10300), so bump only config/version.
 # The GUT suite and boot check run first; SKIP_TESTS=1 skips them.
 set -euo pipefail
 cd "$(dirname "$0")/.."

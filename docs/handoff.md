@@ -9,7 +9,7 @@ Everything needed to pick up Lucky Rolls as its own project, without reading the
 | Game | Lucky Rolls |
 | Type | Standalone Android app, portrait |
 | Package | `com.redbrickdev.luckyrolls` |
-| Version | 1.2.1 (version code 10201) |
+| Version | 1.3.0 (version code 10300) |
 | Engine | Godot 4.6.3 stable, GDScript, Compatibility renderer |
 | Tests | GUT 9.6.1, kept in `addons/gut` |
 | Code | [nikhil914/lucky-rolls](https://github.com/nikhil914/lucky-rolls), split out of [`apps/lucky_rolls/`](https://github.com/nikhil914/rolling-towers/tree/main/apps/lucky_rolls) in [nikhil914/rolling-towers](https://github.com/nikhil914/rolling-towers) with its history |
@@ -44,7 +44,10 @@ Roguelite dice scoring. Roll five dice, hold some, reroll the rest, and score a 
 
 ### The 3D table (1.2.0)
 
-- `view/dice_stage.gd` is what the table needs from a dice drawer. `view/dice_stage_3d.gd` draws the 3D table in a SubViewport (orthographic camera at 52°, one sun with shadows on High only, blob shadows, felt, rail, charm shelf). `view/dice_stage_2d.gd` keeps the 1.1.0 flat dice, used by **Graphics: Simple board**.
+- Screen margins come from `Ui.safe_margins()`, which reads the display safe area on phones and always keeps 24 dp clear at the bottom for swipes. Play and shop buttons use `Ui.raise_button()` (48 dp, raised edge).
+- With reduce motion the score, the lit charms and the cleared banner show at once and stay for `LuckyView.READ_TIME`. Any new cue needs a still version too.
+- `view/shape_batch.gd` draws rows of discs and lines in one call. Prefer it to many `draw_circle` calls, each of which is a draw call.
+- `view/dice_stage.gd` is what the table needs from a dice drawer. `view/dice_stage_3d.gd` draws the 3D table in a SubViewport (orthographic camera at 57°, one warm lamp without shadow maps, blob shadows, felt, a rail with a seat per held die, charm shelf). Dice shade by world height and facing in the shader, never in the mesh, because a shade baked into a die turns with it. Dust, sparks, shadows and rings come from fixed MultiMesh pools; `LEVELS` says how much of each a quality level uses. `view/dice_stage_2d.gd` keeps the 1.1.0 flat dice, used by **Graphics: Simple board**.
 - Dice only animate toward the faces the rules rolled: the tumble ends on `MeshKit.face_up(slot)` for the rolled face.
 - `view/mesh_kit.gd` builds every mesh in code (rounded boxes, dice with recessed pips and raised stars, charm tokens), cached and shared.
 - `view/effects_clock.gd` gives hit stop without touching `Engine.time_scale`; `view/shake.gd` is trauma shake; `kit/sfx.gd` has named haptic patterns.
@@ -69,7 +72,7 @@ All paths are relative to the repository root.
 | `view/` | Thin views that draw rules state and forward input: `lucky_view.gd`, the dice stages, `mesh_kit.gd`, `title_die.gd` |
 | `data/` | Balance: `run.tres` (RunDef, written by `tools/make_data.gd`) |
 | `tools/` | `make_data.gd` regenerates the balance data. Run with `godot --headless --path . -s res://tools/make_data.gd`. The tuning tables live at the top of that script. `test.sh`, `build_apk.sh` and `shot.sh` (+ `shot.gd`) run the tests, export the APK and take screenshots |
-| `tests/unit/` | GUT tests (83 in 1.2.0): rules, streak, goals, stats, awards and looks, progress and save migration, feel and quality, the 3D stage |
+| `tests/unit/` | GUT tests (97): rules, streak, goals, stats, awards and looks, progress and save migration, feel and quality, the 3D stage, safe area and touch sizes |
 | `kit/` | Shell shared with the other small games, first copied from [`apps/_kit/`](https://github.com/nikhil914/rolling-towers/tree/main/apps/_kit) in rolling-towers and now kept here: `save.gd` (JSON save in `user://save.json`), `sfx.gd` (synthesised tones and haptics), `shell.gd` (title, level grid, settings, results, Android back), `ui.gd`, `star_row.gd`, Fredoka font and its OFL licence |
 | `icon/` | `icon_192.png`, adaptive `foreground.png`, `background.png` and `monochrome.png` (432x432), drawn by `tools/make_store_art.py` |
 
@@ -113,7 +116,7 @@ The `daily` key now keeps scored results for 60 days instead of one. A 1.1 save 
 
 Release (signed APK on GitHub):
 
-1. Bump `config/version` in `project.godot`, and `version/code` in both presets of `export_presets.cfg` to match (1.2.1 is 10201; `tools/build_release.sh` sets it).
+1. Bump `config/version` in `project.godot`, and `version/code` in both presets of `export_presets.cfg` to match (1.3.0 is 10300; `tools/build_release.sh` sets it).
 2. Add notes at `docs/release-notes/vX.Y.Z.md`.
 3. Publish a GitHub release with tag `vX.Y.Z`, or run the **Release** workflow by hand with that tag ([Actions](https://github.com/nikhil914/lucky-rolls/actions/workflows/release.yml)). `build: release` signs with the repository secrets `RELEASE_KEYSTORE_BASE64`, `RELEASE_KEYSTORE_PASSWORD`, `RELEASE_KEY_ALIAS`, `RELEASE_KEY_PASSWORD`; `build: debug` makes `com.redbrickdev.luckyrolls.debug` that installs next to the release app.
 4. Without the four secrets in this repository, a `release` build falls back to a debug APK.
@@ -143,4 +146,4 @@ Keep the package name and the signing key. Android only installs an update over 
 
 Paste this as the first message or the project instructions of a new project for this game:
 
-> You are working on **Lucky Rolls**, a small offline Android game in Godot 4.6.3 (GDScript, static typing, Compatibility renderer, portrait 1080x1920), package `com.redbrickdev.luckyrolls`, current version 1.2.1. The code is at https://github.com/nikhil914/lucky-rolls. Read `docs/handoff.md` first. Rules live in `rules/` with no Node dependencies, views in `view/`, balance in `data/*.tres`, GUT tests in `tests/unit/`. Run `tools/test.sh` before every commit; it must pass with no errors or warnings. Follow the project rules in that file.
+> You are working on **Lucky Rolls**, a small offline Android game in Godot 4.6.3 (GDScript, static typing, Compatibility renderer, portrait 1080x1920), package `com.redbrickdev.luckyrolls`, current version 1.3.0. The code is at https://github.com/nikhil914/lucky-rolls. Read `docs/handoff.md` first. Rules live in `rules/` with no Node dependencies, views in `view/`, balance in `data/*.tres`, GUT tests in `tests/unit/`. Run `tools/test.sh` before every commit; it must pass with no errors or warnings. Follow the project rules in that file.

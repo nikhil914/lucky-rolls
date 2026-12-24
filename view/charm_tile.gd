@@ -2,6 +2,9 @@ class_name CharmTile
 extends Button
 ## A charm slot: role band with icon, short effect, name. Empty slots draw a dashed outline.
 
+## The darker lower edge of a charm card, which it sinks onto when pressed.
+const LIP: float = 8.0
+
 var charm: CharmDef
 var selected: bool = false:
 	set(v):
@@ -10,12 +13,22 @@ var selected: bool = false:
 var pulse_amount: float = 0.0:
 	set(v):
 		pulse_amount = v
+		pivot_offset = size * 0.5
+		scale = Vector2.ONE * (1.0 + v * 0.09)
+		queue_redraw()
+## Set once the charm changed the hand being scored. It stays lit until the next hand, so
+## the cue also reads with reduce motion on.
+var fired: bool = false:
+	set(v):
+		fired = v
 		queue_redraw()
 
 ## Hides the name line, for places that print the name beside the tile.
 var compact: bool = false
 var _effect: Label
 var _name: Label
+var _tween: Tween
+var _box: VBoxContainer
 
 
 static func make(c: CharmDef, h: float = Look.TILE_H) -> CharmTile:
@@ -37,10 +50,13 @@ func _ready() -> void:
 	box.offset_top = custom_minimum_size.y * 0.3
 	box.offset_left = 8
 	box.offset_right = -8
-	box.offset_bottom = -8
+	box.offset_bottom = -8 - LIP
 	box.alignment = BoxContainer.ALIGNMENT_CENTER
 	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(box)
+	_box = box
+	button_down.connect(_sink.bind(LIP * 0.75))
+	button_up.connect(_sink.bind(0.0))
 	_effect = Ui.label("", Look.LABEL, Ui.TEXT)
 	_name = Ui.label("", Look.CAPTION, Ui.MUTED)
 	_name.add_theme_constant_override("line_spacing", -12)
@@ -60,16 +76,25 @@ func _ready() -> void:
 	focus_exited.connect(queue_redraw)
 
 
+func _sink(depth: float) -> void:
+	_box.offset_top = custom_minimum_size.y * 0.3 + depth
+	_box.offset_bottom = -8 - LIP + depth
+	queue_redraw()
+
+
 func pulse() -> void:
+	fired = true
 	if Look.reduce_motion():
 		return
+	if _tween != null:
+		_tween.kill()
 	pulse_amount = 1.0
-	create_tween().tween_property(self, "pulse_amount", 0.0, Look.SLOW).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	_tween = create_tween()
+	_tween.tween_property(self, "pulse_amount", 0.0, Look.SLOW).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 
 
 func _draw() -> void:
-	var grow: float = pulse_amount * 8.0
-	var r: Rect2 = Rect2(Vector2(-grow, -grow), size + Vector2(grow, grow) * 2.0)
+	var r: Rect2 = Rect2(Vector2.ZERO, size)
 	if charm == null:
 		var dash: StyleBoxFlat = Ui.box(Color(0, 0, 0, 0), 24)
 		dash.border_color = Ui.PANEL_HI
@@ -78,17 +103,23 @@ func _draw() -> void:
 		draw_circle(size * 0.5, 10.0, Ui.PANEL_HI)
 		return
 	var role: Color = Look.role_color(charm.kind)
+	var sink: float = LIP * 0.75 if is_pressed() else 0.0
 	var card: StyleBoxFlat = Ui.box(Ui.PANEL_HI, 24)
-	if selected or has_focus():
-		card.border_color = Ui.TEXT
-		card.set_border_width_all(4)
-	elif pulse_amount > 0.0:
-		card.border_color = role
-		card.set_border_width_all(int(4 + pulse_amount * 4))
-	draw_style_box(card, r)
+	card.border_color = Ui.PANEL_HI.darkened(0.4)
+	card.border_width_bottom = int(LIP - sink)
+	if fired:
+		card.shadow_color = Color(role, 0.45)
+		card.shadow_size = int(8.0 + maxf(0.0, pulse_amount) * 14.0)
+	draw_style_box(card, Rect2(0.0, sink, r.size.x, r.size.y - sink))
+	r = Rect2(0.0, sink, r.size.x, r.size.y - LIP)
 	var band: Rect2 = Rect2(r.position, Vector2(r.size.x, size.y * 0.27))
 	var band_box: StyleBoxFlat = Ui.box(role, 24)
 	band_box.corner_radius_bottom_left = 0
 	band_box.corner_radius_bottom_right = 0
 	draw_style_box(band_box, band)
-	Glyph.draw(self, Look.role_icon(charm.kind), band.get_center(), band.size.y * 0.32, Ui.BG)
+	Glyph.draw(self, Look.role_icon(charm.kind), band.get_center(), band.size.y * 0.34, Ui.BG)
+	if fired or selected or has_focus():
+		var edge: StyleBoxFlat = Ui.box(Color(0, 0, 0, 0), 24)
+		edge.border_color = Ui.TEXT if selected or has_focus() else role
+		edge.set_border_width_all(6)
+		draw_style_box(edge, r)

@@ -9,15 +9,20 @@ extends RefCounted
 const SLOT_NORMALS: Array[Vector3] = [
 	Vector3.UP, Vector3.BACK, Vector3.RIGHT, Vector3.LEFT, Vector3.FORWARD, Vector3.DOWN,
 ]
-const PIP_SPREAD: float = 0.27
-const PIP_RADIUS: float = 0.085
-const DIE_BEVEL: float = 0.18
+const PIP_SPREAD: float = 0.265
+const PIP_RADIUS: float = 0.094
+const DIE_BEVEL: float = 0.2
 const BEVEL_STEPS: int = 3
+## Per detail level (0 saver, 1 balanced, 2 high): bevel steps and pip segments of a die.
+const DIE_STEPS: Array[int] = [1, 2, 3]
+const PIP_SEGMENTS: Array[int] = [8, 9, 12]
 
 static var _cache: Dictionary = {}
 ## Written into UV.x of every vertex: 1 on pips and stars, so the dice shader can soften
 ## the marks on faces that do not point up, and the top face reads first.
 static var _mark: float = 0.0
+## Written into UV.y: the table uses it to turn the wood grain along each plank.
+static var _turn: float = 0.0
 
 
 ## A box of the given size with rounded edges of radius `bevel`. Lower faces are darkened
@@ -33,7 +38,7 @@ static func rounded_box(size: Vector3, bevel: float, color: Color = Color.WHITE,
 	return m
 
 
-static func add_rounded_box(st: SurfaceTool, xf: Transform3D, size: Vector3, bevel: float, color: Color, steps: int = BEVEL_STEPS) -> void:
+static func add_rounded_box(st: SurfaceTool, xf: Transform3D, size: Vector3, bevel: float, color: Color, steps: int = BEVEL_STEPS, shade: bool = true) -> void:
 	var h: Vector3 = size * 0.5
 	var r: float = clampf(bevel, 0.001, minf(h.x, minf(h.y, h.z)) - 0.001)
 	var inner: Vector3 = h - Vector3(r, r, r)
@@ -69,7 +74,7 @@ static func add_rounded_box(st: SurfaceTool, xf: Transform3D, size: Vector3, bev
 					var nn: Vector3 = d.normalized() if d.length() > 0.00001 else n
 					pts.append(c + nn * r)
 					nrm.append(nn)
-				_quad(st, xf, pts, nrm, color, true)
+				_quad(st, xf, pts, nrm, color, shade)
 
 
 ## Axis samples for a rounded box: dense across the bevel, sparse across the flat middle.
@@ -134,8 +139,8 @@ static func _ring_n(n: Vector2, a: float) -> Vector3:
 
 
 ## A unit quad on the XZ plane facing up, for soft blob shadows and glows.
-static func flat_quad(size: float = 1.0) -> ArrayMesh:
-	var key: String = "quad|%s" % size
+static func flat_quad(size: float = 1.0, color: Color = Color.WHITE) -> ArrayMesh:
+	var key: String = "quad|%s|%s" % [size, color.to_html()]
 	if _cache.has(key):
 		return _cache[key]
 	var st: SurfaceTool = _begin()
@@ -148,7 +153,7 @@ static func flat_quad(size: float = 1.0) -> ArrayMesh:
 			tri = [tri[0], tri[2], tri[1]]
 		for i: int in tri:
 			st.set_normal(Vector3.UP)
-			st.set_color(Color.WHITE)
+			st.set_color(color)
 			st.set_uv(uvs[i])
 			st.add_vertex(pts[i])
 	var m: ArrayMesh = st.commit()
@@ -161,13 +166,23 @@ static func blob_shadow_quad() -> ArrayMesh:
 	return flat_quad(1.0)
 
 
+## Marks what the next pieces are made of, for the shader that draws them.
+static func mark(material: float = 0.0, turn: float = 0.0) -> void:
+	_mark = material
+	_turn = turn
+
+
 ## A die of side 1 centred on the origin. faces: the six values by slot (7 is a star).
-static func die(faces: PackedInt32Array, body: Color, pip: Color, star: Color, grain: float = 0.0) -> ArrayMesh:
-	var key: String = "die|%s|%s|%s|%s|%s" % [faces, body.to_html(), pip.to_html(), star.to_html(), grain]
+## The body carries no baked shade: a die turns, so a shade baked into its underside would
+## darken whichever face lands up. The dice shader shades by world height instead.
+static func die(faces: PackedInt32Array, body: Color, pip: Color, star: Color, grain: float = 0.0, detail: int = 2) -> ArrayMesh:
+	var key: String = "die|%s|%s|%s|%s|%s|%d" % [faces, body.to_html(), pip.to_html(), star.to_html(), grain, detail]
 	if _cache.has(key):
 		return _cache[key]
 	var st: SurfaceTool = _begin()
-	add_rounded_box(st, Transform3D.IDENTITY, Vector3.ONE, DIE_BEVEL, body)
+	add_rounded_box(st, Transform3D.IDENTITY, Vector3.ONE, DIE_BEVEL, body, DIE_STEPS[detail], false)
+	if grain > 0.0:
+		_add_grain(st, body, grain)
 	_mark = 1.0
 	for slot: int in 6:
 		var n: Vector3 = SLOT_NORMALS[slot]
@@ -176,15 +191,14 @@ static func die(faces: PackedInt32Array, body: Color, pip: Color, star: Color, g
 		var f: int = faces[slot] if slot < faces.size() else slot + 1
 		var origin: Vector3 = n * 0.5
 		if f == Scorer.STAR:
-			_add_star(st, origin, n, u, v, 0.36, star)
+			_add_star(st, origin, n, u, v, 0.37, 0.005, pip)
+			_add_star(st, origin, n, u, v, 0.29, 0.012, star)
 			continue
 		var spots: Array = DieView.PIPS.get(f, [])
 		for p: Vector2 in spots:
 			var c: Vector3 = origin + u * p.x * PIP_SPREAD + v * p.y * PIP_SPREAD
-			_add_pip(st, c, n, u, v, PIP_RADIUS, pip, body)
+			_add_pip(st, c, n, u, v, PIP_RADIUS, pip, body, detail)
 	_mark = 0.0
-	if grain > 0.0:
-		_add_grain(st, body, grain)
 	var m: ArrayMesh = st.commit()
 	_cache[key] = m
 	return m
@@ -199,25 +213,42 @@ static func _face_u(n: Vector3) -> Vector3:
 	return Vector3.RIGHT
 
 
-## A recessed pip: a darker rim of the body colour round a pip-coloured centre.
-static func _add_pip(st: SurfaceTool, c: Vector3, n: Vector3, u: Vector3, v: Vector3, r: float, ink: Color, body: Color) -> void:
-	var seg: int = 12
-	var lift: Vector3 = n * 0.003
-	var rim: Color = body.darkened(0.35)
+## A drilled pip: a shaded lip, a dark wall and an inked floor. The wall normals lean
+## toward the middle, so light falls on it as on a hollow. Every ring follows the bevel.
+static func _add_pip(st: SurfaceTool, c: Vector3, n: Vector3, u: Vector3, v: Vector3, r: float, ink: Color, body: Color, detail: int) -> void:
+	var seg: int = PIP_SEGMENTS[detail]
+	var wall: Color = ink.darkened(0.35)
+	var lip: Color = body.lerp(ink, 0.45)
 	for k: int in seg:
 		var a0: float = TAU * k / seg
 		var a1: float = TAU * (k + 1) / seg
 		var d0: Vector3 = u * cos(a0) + v * sin(a0)
 		var d1: Vector3 = u * cos(a1) + v * sin(a1)
-		_tri(st, Transform3D.IDENTITY, [c + lift, c + lift + d0 * r, c + lift + d1 * r], [n, n, n], ink, n)
-		var o0: Vector3 = c + d0 * r * 1.28 + n * 0.0015
-		var o1: Vector3 = c + d1 * r * 1.28 + n * 0.0015
-		_quad(st, Transform3D.IDENTITY, [c + lift + d0 * r, o0, o1, c + lift + d1 * r], [n, n, n, n], rim, false, n)
+		var floor_r: float = r if detail == 0 else r * 0.62
+		_tri(st, Transform3D.IDENTITY, [_on_die(c, 0.004), _on_die(c + d0 * floor_r, 0.004), _on_die(c + d1 * floor_r, 0.004)], [n, n, n], ink, n)
+		if detail == 0:
+			continue
+		var in0: Vector3 = (n - d0 * 0.9).normalized()
+		var in1: Vector3 = (n - d1 * 0.9).normalized()
+		_ring_quad(st, [_on_die(c + d0 * floor_r, 0.004), _on_die(c + d0 * r, 0.004), _on_die(c + d1 * r, 0.004), _on_die(c + d1 * floor_r, 0.004)], [n, in0, in1, n], ink, wall, n)
+		_ring_quad(st, [_on_die(c + d0 * r, 0.004), _on_die(c + d0 * r * 1.22, 0.002), _on_die(c + d1 * r * 1.22, 0.002), _on_die(c + d1 * r, 0.004)], [n, n, n, n], lip, body, n)
 
 
-## A raised five-point star, about 3% of the die tall.
-static func _add_star(st: SurfaceTool, c: Vector3, n: Vector3, u: Vector3, v: Vector3, r: float, color: Color) -> void:
-	var height: float = 0.035
+## A ring segment: corners 0 and 3 are on the inner edge, 1 and 2 on the outer one.
+static func _ring_quad(st: SurfaceTool, p: Array[Vector3], n: Array[Vector3], inner: Color, outer: Color, facing: Vector3) -> void:
+	_tri_c(st, Transform3D.IDENTITY, [p[0], p[1], p[2]], [n[0], n[1], n[2]], [inner, outer, outer], facing)
+	_tri_c(st, Transform3D.IDENTITY, [p[0], p[2], p[3]], [n[0], n[2], n[3]], [inner, outer, inner], facing)
+
+
+## Moves a point on a face plane down onto the rounded surface of the die, plus a little.
+static func _on_die(p: Vector3, lift: float) -> Vector3:
+	var inner: float = 0.5 - DIE_BEVEL
+	var c: Vector3 = p.clamp(Vector3.ONE * -inner, Vector3.ONE * inner)
+	return c + (p - c).normalized() * (DIE_BEVEL + lift)
+
+
+## A five-point star, barely raised: from the side a thick one shows as a stray sliver.
+static func _add_star(st: SurfaceTool, c: Vector3, n: Vector3, u: Vector3, v: Vector3, r: float, height: float, color: Color) -> void:
 	var ring: Array[Vector3] = []
 	for k: int in 10:
 		var a: float = -PI * 0.5 + TAU * k / 10.0
@@ -249,6 +280,24 @@ static func _add_grain(st: SurfaceTool, body: Color, amount: float) -> void:
 			_quad(st, Transform3D.IDENTITY, [a - w, b - w, b + w, a + w], [n, n, n, n], ink, false, n)
 
 
+## An eight-sided spark, longer than it is wide.
+static func gem(r: float) -> ArrayMesh:
+	var key: String = "gem|%s" % r
+	if _cache.has(key):
+		return _cache[key]
+	var st: SurfaceTool = _begin()
+	for sy: float in [-1.0, 1.0]:
+		for k: int in 4:
+			var a: Vector3 = Vector3(cos(k * PI * 0.5), 0.0, sin(k * PI * 0.5)) * r * 0.6
+			var b: Vector3 = Vector3(cos((k + 1) * PI * 0.5), 0.0, sin((k + 1) * PI * 0.5)) * r * 0.6
+			var tip: Vector3 = Vector3(0.0, sy * r, 0.0)
+			var n: Vector3 = (a + b + tip).normalized()
+			_tri(st, Transform3D.IDENTITY, [a, b, tip], [n, n, n], Color.WHITE, n)
+	var m: ArrayMesh = st.commit()
+	_cache[key] = m
+	return m
+
+
 ## A charm token: a chunky coin with a raised glyph on its face, the face pointing +Z.
 static func token(kind: String, color: Color) -> ArrayMesh:
 	var key: String = "token|%s|%s" % [kind, color.to_html()]
@@ -273,10 +322,10 @@ static func token(kind: String, color: Color) -> ArrayMesh:
 				var p: Vector3 = Vector3(cos(a), sin(a), 0) * 0.16 + Vector3(0, 0, z)
 				_glyph_bar(st, p, 0.09, 0.065, a + PI * 0.5, ink)
 		_:
-			for k: int in 12:
-				var a: float = k * TAU / 12.0
+			for k: int in 8:
+				var a: float = k * TAU / 8.0
 				var p: Vector3 = Vector3(cos(a), sin(a), 0) * 0.15 + Vector3(0, 0, z)
-				_glyph_bar(st, p, 0.085, 0.06, a + PI * 0.5, ink)
+				_glyph_bar(st, p, 0.13, 0.065, a + PI * 0.5, ink)
 	var m: ArrayMesh = st.commit()
 	_cache[key] = m
 	return m
@@ -316,7 +365,7 @@ static func _tri_c(st: SurfaceTool, xf: Transform3D, p: Array[Vector3], n: Array
 	for i: int in order:
 		st.set_normal((xf.basis * n[i]).normalized())
 		st.set_color(c[i])
-		st.set_uv(Vector2(_mark, 0.0))
+		st.set_uv(Vector2(_mark, _turn))
 		st.add_vertex(xf * p[i])
 
 

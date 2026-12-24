@@ -15,6 +15,13 @@ const FONT_BIG: int = 72
 const FONT_HUGE: int = 110
 const FONT_SMALL: int = 36
 const BUTTON_H: int = 132
+## 48 dp at 360 dp across: the Android minimum for a touch target.
+const TOUCH_H: int = 144
+## Depth of the lower edge of a raised button.
+const LIP: int = 10
+## Kept clear at the bottom of a phone, where the system reads swipes even when its bar is
+## hidden and reports no inset. 24 dp.
+const GESTURE_PAD: int = 72
 const RADIUS: int = 28
 const GAP: int = 24
 const PAD: int = 40
@@ -54,6 +61,67 @@ static func box(color: Color, radius: int = RADIUS) -> StyleBoxFlat:
 	sb.content_margin_top = PAD * 0.4
 	sb.content_margin_bottom = PAD * 0.4
 	return sb
+
+
+## A face on a darker lower lip. Pressed, the face sinks onto the lip.
+static func lip_box(color: Color, pressed: bool = false) -> StyleBoxFlat:
+	var sb: StyleBoxFlat = box(color.darkened(0.1) if pressed else color)
+	var sink: int = LIP - 3 if pressed else 0
+	sb.border_color = color.darkened(0.38)
+	sb.border_width_bottom = LIP - sink
+	sb.expand_margin_top = -sink
+	sb.content_margin_top += sink
+	sb.content_margin_bottom += LIP - sink
+	return sb
+
+
+## Gives a button the raised look, a clear disabled state and a full touch height. The
+## focus border from the theme stays.
+static func raise_button(b: Button, color: Color, text_color: Color) -> Button:
+	b.custom_minimum_size.y = maxf(b.custom_minimum_size.y, TOUCH_H)
+	b.add_theme_stylebox_override("normal", lip_box(color))
+	b.add_theme_stylebox_override("hover", lip_box(color.lightened(0.08)))
+	b.add_theme_stylebox_override("pressed", lip_box(color, true))
+	b.add_theme_stylebox_override("hover_pressed", lip_box(color, true))
+	var off: StyleBoxFlat = box(PANEL)
+	off.border_color = PANEL_HI
+	off.set_border_width_all(4)
+	b.add_theme_stylebox_override("disabled", off)
+	for key: String in ["font_color", "font_hover_color", "font_focus_color", "font_pressed_color", "font_hover_pressed_color"]:
+		b.add_theme_color_override(key, text_color)
+	return b
+
+
+## Width that `text` needs at most, whatever its digits are, so a counting number never
+## pushes its neighbours about. The font has no fixed-width digits.
+static func steady_width(font: Font, text: String, size: int) -> float:
+	var widest: String = "0"
+	for d: String in "123456789":
+		if font.get_string_size(d, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x > font.get_string_size(widest, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x:
+			widest = d
+	var sample: String = ""
+	for ch: String in text:
+		sample += widest if ch.is_valid_int() else ch
+	return ceilf(font.get_string_size(sample, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x)
+
+
+## Screen margins in viewport units as (left, top, right, bottom). window and safe are in
+## pixels, from DisplayServer. Without a usable safe area (desktop, headless, a bad report)
+## only the plain padding is kept.
+static func safe_margins(view: Vector2, window: Vector2i, safe: Rect2i, phone: bool) -> Vector4:
+	var top: float = PAD * 1.5
+	var bottom: float = GESTURE_PAD if phone else PAD
+	var plain: Vector4 = Vector4(PAD, top, PAD, bottom)
+	if not phone or window.x <= 0 or window.y <= 0 or safe.size.x <= 0 or safe.size.y <= 0:
+		return plain
+	if safe.size.x < window.x / 2 or safe.size.y < window.y / 2:
+		return plain
+	var scale: Vector2 = view / Vector2(window)
+	return Vector4(
+		maxf(PAD, safe.position.x * scale.x + PAD * 0.5),
+		maxf(top, safe.position.y * scale.y + PAD * 0.5),
+		maxf(PAD, (window.x - safe.end.x) * scale.x + PAD * 0.5),
+		maxf(bottom, (window.y - safe.end.y) * scale.y + PAD * 0.5))
 
 
 static func button(text: String, on_press: Callable, min_w: float = 0.0) -> Button:

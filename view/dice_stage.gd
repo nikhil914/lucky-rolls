@@ -6,7 +6,8 @@ extends Control
 signal tapped(index: int)
 signal landed(index: int)
 
-var accent: Color = Look.MULT
+## Marks held dice.
+var accent: Color = Look.HOLD
 var count: int = RunState.DICE
 
 
@@ -46,6 +47,16 @@ func face_of(_i: int) -> int:
 
 ## A short hop with a floating label, used while a score counts up.
 func bump(_i: int, _text: String) -> void:
+	pass
+
+
+## The dice that make the hand, once per scored hand, before they count one by one.
+func score_started(_indices: Array[int]) -> void:
+	pass
+
+
+## The last hand of a table is up: a calm cue, no motion of its own.
+func set_final_hand(_on: bool) -> void:
 	pass
 
 

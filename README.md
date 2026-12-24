@@ -36,7 +36,7 @@ godot --headless --path . -s res://tools/make_data.gd   # regenerate the balance
 
 ## Release
 
-1. Bump `config/version` in `project.godot`, and `version/code` in both presets of `export_presets.cfg` to match (1.2.1 is 10201).
+1. Bump `config/version` in `project.godot`, and `version/code` in both presets of `export_presets.cfg` to match (1.3.0 is 10300).
 2. Add `docs/release-notes/vX.Y.Z.md`.
 3. Publish a GitHub release tagged `vX.Y.Z`, or run the **Release** workflow by hand with that tag.
 

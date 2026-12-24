@@ -3,7 +3,7 @@ extends RefCounted
 ## Trauma camera shake, scaled for a puzzle table: each event adds trauma, trauma fades
 ## at a steady rate, and the shake is trauma squared, so small events barely move.
 
-const DECAY: float = 0.5
+const DECAY: float = 1.4
 const MAX_OFFSET: float = 0.06
 const MAX_ROLL: float = 1.5
 

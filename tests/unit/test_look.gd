@@ -48,3 +48,34 @@ func test_die_names_are_spoken() -> void:
 func test_pentatonic_steps_rise() -> void:
 	for k: int in range(1, 8):
 		assert_gt(Look.step_pitch(k), Look.step_pitch(k - 1))
+
+
+func test_role_colours_are_legible_on_every_dark_surface() -> void:
+	var surfaces: Array[Color] = [Ui.BG, Ui.PANEL, Ui.PANEL_HI, Look.FELT, Look.FELT_EDGE]
+	for role: Color in [Look.CHIPS, Look.MULT, Look.XMULT, Look.REROLL, Look.HOLD]:
+		for s: Color in surfaces:
+			assert_gt(Look.contrast(role, s), 3.0, "icon %s on %s" % [role.to_html(false), s.to_html(false)])
+		assert_gt(Look.contrast(Ui.BG, role), 4.5, "ink on %s" % role.to_html(false))
+	for role: Color in [Look.CHIPS, Look.XMULT, Look.REROLL]:
+		for s: Color in surfaces:
+			assert_gt(Look.contrast(role, s), 4.5, "text %s on %s" % [role.to_html(false), s.to_html(false)])
+	# Violet text only ever sits on the background or a plain panel.
+	assert_gt(Look.contrast(Look.MULT, Ui.PANEL), 4.5)
+
+
+func test_text_roles_are_readable_on_every_dark_surface() -> void:
+	for text: Color in [Ui.TEXT, Ui.MUTED, Ui.GOOD]:
+		for s: Color in [Ui.BG, Ui.PANEL, Ui.PANEL_HI, Look.FELT, Look.FELT_EDGE]:
+			assert_gt(Look.contrast(text, s), 4.5, "%s on %s" % [text.to_html(false), s.to_html(false)])
+
+
+func test_pips_read_on_every_die() -> void:
+	for die: Dictionary in Looks.in_slot("dice"):
+		for pips: Dictionary in Looks.in_slot("pips"):
+			assert_gt(Look.contrast(Color(str(die["color"])), Color(str(pips["color"]))), 4.5, "%s with %s" % [die["id"], pips["id"]])
+
+
+func test_dice_stand_out_from_every_felt() -> void:
+	for die: Dictionary in Looks.in_slot("dice"):
+		for felt: Dictionary in Looks.in_slot("felt"):
+			assert_gt(Look.contrast(Color(str(die["color"])), Color(str(felt["color"]))), 4.5, "%s on %s" % [die["id"], felt["id"]])

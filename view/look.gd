@@ -6,11 +6,16 @@ const FELT: Color = Color("#1d3a37")
 const FELT_EDGE: Color = Color("#14292a")
 const FELT_LINE: Color = Color("#2b5550")
 const IVORY: Color = Color("#f4f1ea")
+## The lower lip of an ivory die and the edge of its pips.
+const IVORY_SHADE: Color = Color("#c9bfa9")
 const PIP: Color = Color("#2b2d3a")
 const CHIPS: Color = Color(1.0, 0.8, 0.3)
 const MULT: Color = Color("#b07cf0")
 const XMULT: Color = Color("#ff8a65")
 const REROLL: Color = Color("#4fd1c5")
+## The ring, bezel and tag of a held die. Teal like the rerolls it is kept out of, and the
+## one role colour no felt, rail or die shares.
+const HOLD: Color = REROLL
 
 const TITLE: int = 72
 const HEADING: int = 56

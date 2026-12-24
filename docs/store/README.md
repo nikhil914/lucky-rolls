@@ -12,7 +12,7 @@ Everything needed to put Lucky Rolls on Google Play.
 
 1. [x] **Repository public and signing secrets set** (23 December 2026): `RELEASE_KEYSTORE_BASE64`, `RELEASE_KEY_ALIAS`, `RELEASE_KEYSTORE_PASSWORD`, `RELEASE_KEY_PASSWORD`. The certificate is `CN=Lucky Rolls, O=Red Brick Dev`, SHA-256 `EB:B1:E8:67:...:FF:E0:DA`. It is a new key, not the one that signed 1.0.0.
 2. [ ] **Back up the key.** Keep the `.jks` file and its password somewhere safe outside this repository. The first bundle you upload makes it the Play upload key.
-3. [ ] **Build.** Merge the pull request, then Actions > Release > Run workflow on `main`, tag `v1.2.1`, build `release`. The release then holds `lucky-rolls-1.2.1.apk` and `lucky-rolls-1.2.1.aab`. If only a `-debug.apk` appears, the secrets are missing. Untick publish to get the files on the run page without making a release.
+3. [ ] **Build.** Merge the pull request, then Actions > Release > Run workflow on `main`, tag `v1.3.0`, build `release`. The release then holds `lucky-rolls-1.3.0.apk` and `lucky-rolls-1.3.0.aab`. If only a `-debug.apk` appears, the secrets are missing. Untick publish to get the files on the run page without making a release.
 4. [ ] **Try the APK on a phone.** Play one run, use the back gesture in a game and on the title, open Settings > Privacy and credits and its link, and look at the launcher icon.
 
 On your own PC, with Godot 4.6.3 and its export templates, an Android SDK and JDK 17:
@@ -28,7 +28,7 @@ GODOT=/path/to/godot tools/build_release.sh      # tests, then build/lucky-rolls
 
 `tools/build_release.sh` also runs `tools/check_bundle.py` on the finished bundle. It checks the package, version, target SDK, permissions and 16 KB alignment, and stops the build if one is wrong.
 
-The version code comes from `config/version` (1.2.1 becomes 10201), so every Play upload needs a higher `config/version` than the last.
+The version code comes from `config/version` (1.3.0 becomes 10300), so every Play upload needs a higher `config/version` than the last.
 
 ## Steps in Play Console
 
@@ -43,7 +43,7 @@ These need you, in the browser. Do them in order.
 5. [ ] **Apply for production.** After the 14 days: Dashboard > Apply for production, and answer the questions about the test. Google says the review usually takes seven days or less.
 6. [ ] **Production release.** Production > Create new release, the same or a newer `.aab`, countries, send for review.
 
-The 1.0.0 APK has to be uninstalled before 1.2.1 goes on, because the key is different. An APK installed from GitHub also has to be uninstalled before the Play version goes on, because Google signs the Play version with its own key. Progress in the old copy is lost.
+The 1.0.0 APK has to be uninstalled before 1.3.0 goes on, because the key is different. An APK installed from GitHub also has to be uninstalled before the Play version goes on, because Google signs the Play version with its own key. Progress in the old copy is lost.
 
 ## Play rules checked
 
