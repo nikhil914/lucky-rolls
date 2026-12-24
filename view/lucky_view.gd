@@ -9,6 +9,8 @@ signal help_requested
 signal simple_board_offered
 
 const TIP_DONE: int = 3
+## With reduce motion the whole score shows at once; it then stays this long to be read.
+const READ_TIME: float = 1.1
 
 var run: RunState
 var accent: Color = Look.MULT
@@ -47,6 +49,7 @@ var _reroll: Button
 var _play: Button
 var _busy: bool = false
 var _tween: Tween
+var _punches: Dictionary = {}
 var _landing: int = 0
 var _anim_chips: int = 0
 var _anim_mult: float = 0.0
@@ -314,6 +317,9 @@ func _show_roll(after_score: bool, roll_in: bool = true) -> void:
 	if after_score and not run.last.is_empty():
 		_last_l.text = Str.LAST_RESULT % [run.last["title"], run.last["total"]]
 	_refresh_head()
+	_board.set_final_hand(run.hands_left == 1)
+	_hands.color = Look.XMULT if run.hands_left == 1 else Ui.TEXT
+	_hands.queue_redraw()
 	_show_dice(roll_in, roll_in)
 	_update_coach()
 	if _watch != null:
@@ -321,6 +327,7 @@ func _show_roll(after_score: bool, roll_in: bool = true) -> void:
 
 
 func _make_readout() -> Button:
+	_punches.clear()
 	_readout = Button.new()
 	_readout.flat = true
 	for state: String in ["normal", "hover", "pressed", "hover_pressed", "disabled"]:
@@ -368,7 +375,7 @@ func _show_dice(tumble_free: bool, stagger: bool) -> void:
 	for i: int in RunState.DICE:
 		var roll: bool = tumble_free and not run.held[i]
 		_board.set_die_faces(i, run.die_faces[i])
-		_board.show_face(i, run.faces[i], run.held[i], scoring.has(i), roll, 0.04 * k if stagger else 0.0)
+		_board.show_face(i, run.faces[i], run.held[i], scoring.has(i), roll, 0.05 * k if stagger else 0.0)
 		if _board.is_tumbling(i):
 			_landing += 1
 			k += 1
@@ -519,7 +526,6 @@ func _on_play() -> void:
 	if run.phase == RunState.Phase.SHOP or run.phase == RunState.Phase.WON:
 		progress.table_beaten(run.table, run.table_score, run.hands_left, rerolls_used)
 	progress.store()
-	_show_notes()
 	if run.phase == RunState.Phase.WON or run.phase == RunState.Phase.OVER:
 		Save.clear_value("run")
 	else:
@@ -540,9 +546,14 @@ func _animate_score(steps: Dictionary, score_before: int, target: int) -> void:
 	for i: int in RunState.DICE:
 		var is_scoring: bool = (steps["dice"] as Array).any(func(d: Dictionary) -> bool: return int(d["index"]) == i)
 		_board.show_face(i, _board.face_of(i), false, is_scoring)
+	var counted: Array[int] = []
+	for d: Dictionary in steps["dice"]:
+		counted.append(int(d["index"]))
+	_board.score_started(counted)
 	if not quiet:
 		Sfx.play("step", Look.step_pitch(0))
 	_tween = create_tween()
+	_tween.tween_interval(Look.dur(0.14))
 	var k: int = 1
 	for d: Dictionary in steps["dice"]:
 		var pitch: float = Look.step_pitch(k)
@@ -551,21 +562,30 @@ func _animate_score(steps: Dictionary, score_before: int, target: int) -> void:
 			_anim_chips += int(d["chips"])
 			_board.bump(int(d["index"]), "+%d" % int(d["chips"]))
 			_show_anim_numbers()
+			_punch(_chips_l, 1.12)
 			if not quiet:
 				Sfx.play("step", pitch)
 			Sfx.haptic("tick"))
 		k += 1
 	for c: Dictionary in steps["charms"]:
 		var pitch: float = Look.step_pitch(k)
-		_tween.tween_interval(Look.dur(0.16))
+		_tween.tween_interval(Look.dur(0.15))
 		_tween.tween_callback(func() -> void:
 			var idx: int = int(c["index"])
 			if idx < _tiles.size():
 				_tiles[idx].pulse()
 			_board.charm_fired(idx)
+			var chips_moved: bool = _anim_chips != int(c["chips"])
 			_anim_chips = int(c["chips"])
 			_anim_mult = float(c["mult"])
 			_show_anim_numbers()
+			if chips_moved:
+				_punch(_chips_l, 1.22)
+			else:
+				# The number takes the colour of the charm that moved it last.
+				if idx < run.charms.size():
+					_mult_l.add_theme_color_override("font_color", Look.role_color(run.charms[idx].kind))
+				_punch(_mult_l, 1.22)
 			if not quiet:
 				Sfx.play("step", pitch)
 			Sfx.haptic("tick"))
@@ -577,14 +597,30 @@ func _animate_score(steps: Dictionary, score_before: int, target: int) -> void:
 		_anim_mult = float(steps["mult"])
 		_show_anim_numbers()
 		_total_l.text = str(steps["total"])
+		_total_l.add_theme_color_override("font_color", Ui.GOOD if cleared else Ui.TEXT)
+		_punch(_total_l, 1.35)
 		Sfx.chord(chord_root)
 		Sfx.haptic("success" if cleared else "thud")
 		_board.hand_scored(int(steps["total"]), int(steps["rank"]), cleared)
 		_score_l.text = Str.SCORE % (score_before + int(steps["total"]))
 		_meter.set_value(mini(score_before + int(steps["total"]), target), true)
 		_readout.accessibility_name = "%s, %d" % [steps["title"], steps["total"]])
-	_tween.tween_interval(Look.dur(0.5))
+	_tween.tween_interval(READ_TIME if quiet else 0.5)
 	_tween.tween_callback(_after_score)
+
+
+## A quick swell of one number in the readout. Restarts cleanly when it is hit again.
+func _punch(l: Label, amount: float) -> void:
+	if Look.reduce_motion():
+		return
+	var old: Tween = _punches.get(l)
+	if old != null:
+		old.kill()
+	l.pivot_offset = l.size * 0.5
+	l.scale = Vector2.ONE * amount
+	var t: Tween = l.create_tween()
+	t.tween_property(l, "scale", Vector2.ONE, Look.BASE).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	_punches[l] = t
 
 
 func _show_anim_numbers() -> void:
@@ -594,6 +630,8 @@ func _show_anim_numbers() -> void:
 
 func _after_score() -> void:
 	_tween = null
+	# Only now: a toast during the count would cover the charms that are firing.
+	_show_notes()
 	match run.phase:
 		RunState.Phase.ROLL:
 			_busy = false
@@ -613,6 +651,8 @@ func _show_cleared_banner() -> void:
 	plate.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	plate.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var col: VBoxContainer = Ui.vbox(4)
+	# Wrapping labels need a width here, or a shrunk column breaks them after every letter.
+	col.custom_minimum_size = Vector2(620, 0)
 	col.add_child(Ui.label(Str.TABLE_CLEARED, Look.TITLE, Ui.GOOD))
 	col.add_child(Ui.label(Str.COINS_EARNED % _earned, Look.HEADING, Look.CHIPS))
 	plate.add_child(Ui.margin(col, 24))
@@ -620,10 +660,10 @@ func _show_cleared_banner() -> void:
 	_banner.visible = true
 	_tween = create_tween()
 	if not Look.reduce_motion():
-		plate.pivot_offset = Vector2(300, 100)
+		plate.pivot_offset = plate.get_combined_minimum_size() * 0.5
 		plate.scale = Vector2(0.7, 0.7)
 		_tween.tween_property(plate, "scale", Vector2.ONE, Look.BASE).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-	_tween.tween_interval(Look.dur(0.9))
+	_tween.tween_interval(READ_TIME if Look.reduce_motion() else 0.9)
 	_tween.tween_callback(func() -> void:
 		_tween = null
 		_busy = false

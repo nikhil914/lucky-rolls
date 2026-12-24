@@ -50,6 +50,16 @@ func bump(_i: int, _text: String) -> void:
 	pass
 
 
+## The dice that make the hand, once per scored hand, before they count one by one.
+func score_started(_indices: Array[int]) -> void:
+	pass
+
+
+## The last hand of a table is up: a calm cue, no motion of its own.
+func set_final_hand(_on: bool) -> void:
+	pass
+
+
 func set_disabled(_on: bool) -> void:
 	pass
 

@@ -21,6 +21,8 @@ var index: int = 0
 var face: int = 1
 var held: bool = false
 var scoring: bool = false
+## Part of the hand being counted: a gold ring until the next hand.
+var counting: bool = false
 var accent: Color = Look.HOLD
 ## 0 on the table, 1 fully lifted.
 var lift: float = 0.0:
@@ -40,6 +42,7 @@ var _float_text: String = ""
 var _float_t: float = 0.0
 var _rng: RandomNumberGenerator = RandomNumberGenerator.new()
 var _lift_tween: Tween
+var _squash_tween: Tween
 
 
 func _ready() -> void:
@@ -57,6 +60,9 @@ func _ready() -> void:
 func show_face(f: int, is_held: bool, is_scoring: bool, tumble: bool = false, delay: float = 0.0) -> void:
 	face = f
 	scoring = is_scoring
+	counting = false
+	if Look.reduce_motion():
+		_float_t = 0.0
 	if is_held != held or _lift_tween == null:
 		held = is_held
 		_animate_lift()
@@ -85,6 +91,13 @@ func is_tumbling() -> bool:
 	return _tumble > 0.0
 
 
+func count_in() -> void:
+	counting = true
+	if not Look.reduce_motion():
+		_bounce(0.6, Look.FAST)
+	queue_redraw()
+
+
 ## Bounce with a floating label, used while a score counts up.
 func bump(text: String) -> void:
 	_float_text = text
@@ -92,8 +105,15 @@ func bump(text: String) -> void:
 	if Look.reduce_motion():
 		queue_redraw()
 		return
-	squash = 1.0
-	create_tween().tween_property(self, "squash", 0.0, Look.BASE).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	_bounce(1.0, Look.BASE)
+
+
+func _bounce(amount: float, seconds: float) -> void:
+	if _squash_tween != null:
+		_squash_tween.kill()
+	squash = amount
+	_squash_tween = create_tween()
+	_squash_tween.tween_property(self, "squash", 0.0, seconds).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 
 
 func _animate_lift() -> void:
@@ -114,15 +134,15 @@ func _process(delta: float) -> void:
 		_tumble_next -= delta
 		if _tumble <= 0.0:
 			_shown = face
-			squash = 0.6
-			create_tween().tween_property(self, "squash", 0.0, Look.FAST)
+			_bounce(0.8, Look.BASE)
 			landed.emit(index)
 		elif _tumble_next <= 0.0 and _tumble < TUMBLE_TIME:
 			_tumble_next = TUMBLE_STEP
 			var f: int = _rng.randi_range(1, 6)
 			_shown = f if f != _shown else f % 6 + 1
 		queue_redraw()
-	if _float_t > 0.0:
+	# With reduce motion the label stays put until the next hand is dealt.
+	if _float_t > 0.0 and not Look.reduce_motion():
 		_float_t -= delta
 		queue_redraw()
 
@@ -139,9 +159,9 @@ func _draw() -> void:
 	var radius: int = int(s * 0.2)
 	draw_style_box(Ui.box(Color(0, 0, 0, 0.35), radius), Rect2(r.position + Vector2(0, s * 0.07 - up), r.size))
 	paint_body(self, r, radius)
-	if held:
+	if held or counting:
 		var ring: StyleBoxFlat = Ui.box(Color(0, 0, 0, 0), radius + int(s * 0.05))
-		ring.border_color = accent
+		ring.border_color = Look.CHIPS if counting else accent
 		ring.set_border_width_all(int(s * 0.055))
 		draw_style_box(ring, r.grow(s * 0.05))
 	paint_face(self, Vector2.ZERO, s, _shown, Look.PIP)

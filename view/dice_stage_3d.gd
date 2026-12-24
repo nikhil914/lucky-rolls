@@ -26,19 +26,28 @@ const RAIL_EDGE: float = 0.9
 const RING_SIZE: float = 1.56
 const BRASS: Color = Color("#c79a4b")
 const TOKEN_TILT: float = -0.6
-const TUMBLE_TIME: float = 0.62
+## A roll is a toss off the felt and two shrinking bounces.
+const TOSS: float = 1.3
+const BOUNCE: float = 0.26
+const ARCS: int = 3
 const SLIDE_TIME: float = 0.17
 const HOP_TIME: float = 0.24
+const HOP: float = 0.38
+const PULSE_HOP: float = 0.16
 const FLOAT_TIME: float = 0.6
 const PUSH_TIME: float = 0.45
 const CHIPS: int = 48
+const DUST: int = 30
+const DUST_TIME: float = 0.38
 const LABELS: int = 8
 ## Scene bounds used to fit the camera: table, frame and shelf.
 const BOUNDS: AABB = AABB(Vector3(-3.95, -0.2, -2.78), Vector3(7.9, 1.4, 5.35))
+## roll: seconds from toss to rest. sparks and dust: share of the pools in use. big: sparks,
+## camera push and shake for a big hand that does not clear the table.
 const LEVELS: Dictionary = {
-	"high": {"msaa": Viewport.MSAA_2X, "scale": 1.0, "chips": 1.0, "idle": true, "detail": 2},
-	"balanced": {"msaa": Viewport.MSAA_2X, "scale": 0.85, "chips": 0.5, "idle": true, "detail": 1},
-	"saver": {"msaa": Viewport.MSAA_DISABLED, "scale": 0.7, "chips": 0.25, "idle": false, "detail": 0},
+	"high": {"msaa": Viewport.MSAA_2X, "scale": 1.0, "idle": true, "detail": 2, "roll": 0.6, "sparks": 1.0, "dust": 3, "big": true, "shake": true},
+	"balanced": {"msaa": Viewport.MSAA_2X, "scale": 0.85, "idle": true, "detail": 1, "roll": 0.52, "sparks": 0.5, "dust": 1, "big": true, "shake": false},
+	"saver": {"msaa": Viewport.MSAA_DISABLED, "scale": 0.7, "idle": false, "detail": 0, "roll": 0.42, "sparks": 0.25, "dust": 0, "big": false, "shake": false},
 }
 
 ## What a piece of the table is made of, written into UV.x for the table shader.
@@ -203,6 +212,12 @@ var _buttons: Array[Button] = []
 var _chips: MultiMeshInstance3D
 var _chip_state: Array[Dictionary] = []
 var _labels: Array[Dictionary] = []
+var _dust: Array[Dictionary] = []
+var _next_dust: int = 0
+var _dust_color: Color = Color.WHITE
+## The lamp drawn in for the last hand: where it is and where it is going.
+var _focus: float = 0.0
+var _focus_to: float = 0.0
 var _rng: RandomNumberGenerator = RandomNumberGenerator.new()
 var _rolls: int = 0
 var _disabled: bool = false
@@ -400,7 +415,10 @@ func _quads(n: int, mat: Material) -> MultiMesh:
 
 
 func _build_dice() -> void:
-	_blobs = _quads(count, _blob_mat)
+	# The dust puffs share the shadows' draw call, after the dice's own instances.
+	_blobs = _quads(count + DUST, _blob_mat)
+	for k: int in DUST:
+		_dust.append({"t": -1.0, "p": Vector3.ZERO, "v": Vector3.ZERO})
 	_rings = _quads(count, _ring_mat)
 	for i: int in count:
 		var mi: MeshInstance3D = MeshInstance3D.new()
@@ -414,9 +432,9 @@ func _build_dice() -> void:
 			"held": false, "scoring": false,
 			"pos": rest, "rot": Quaternion.IDENTITY,
 			"tumble": -1.0, "delay": 0.0, "from": rest, "to": rest, "from_q": Quaternion.IDENTITY,
-			"to_q": Quaternion.IDENTITY, "axis": Vector3.RIGHT, "spins": 2.0, "bounces": 3,
-			"bounced": 0, "slide": -1.0, "slide_from": rest, "hop": -1.0, "squash": 0.0,
-			"lit": 0.0,
+			"to_q": Quaternion.IDENTITY, "axis": Vector3.RIGHT, "spins": 2.0, "toss": TOSS, "sway": 0.0,
+			"bounced": 0, "slide": -1.0, "slide_from": rest, "hop": -1.0, "hop_h": HOP, "squash": 0.0,
+			"lit": 0.0, "counting": false,
 		})
 		_set_mesh(i)
 
@@ -481,6 +499,7 @@ func apply_look(style: Dictionary) -> void:
 	_dice_mat.set_shader_parameter("rough", 0.46 if gloss else 0.66)
 	_dice_mat.set_shader_parameter("spec", 0.5 if gloss else 0.3)
 	var body: Color = style.get("dice", Look.IVORY)
+	_dust_color = felt.lightened(0.45)
 	_dice_mat.set_shader_parameter("body", Vector3(body.r, body.g, body.b))
 	_floor_mat.set_shader_parameter("lamp", felt.darkened(0.45).lerp(Color("#3a2f22"), 0.35))
 	_floor_mat.set_shader_parameter("dark", Ui.BG)
@@ -511,6 +530,7 @@ func show_face(i: int, f: int, held: bool, scoring: bool, tumble: bool = false, 
 	d["face"] = f
 	d["scoring"] = scoring
 	d["held"] = held
+	d["counting"] = false
 	var calm: bool = Look.reduce_motion()
 	if held != was_held:
 		# A held die squares up in its seat; a freed one goes back to lying a little askew.
@@ -529,13 +549,15 @@ func show_face(i: int, f: int, held: bool, scoring: bool, tumble: bool = false, 
 		_rng.seed = hash([i, f, _rolls])
 		d["jitter"] = Vector3(_rng.randf_range(-0.07, 0.07), 0.0, _rng.randf_range(-0.08, 0.08))
 		var to: Vector3 = _rest(i, held) + (d["jitter"] as Vector3)
-		d["from"] = Vector3(to.x + _rng.randf_range(-0.5, 0.5), 1.7, -1.7)
+		d["from"] = d["pos"]
 		d["to"] = to
 		d["from_q"] = d["rot"]
 		d["to_q"] = MeshKit.face_up(MeshKit.slot_of(d["faces"], f), _rng.randf_range(-0.15, 0.15))
-		d["axis"] = Vector3(_rng.randf_range(-1.0, 1.0), _rng.randf_range(-0.3, 0.3), _rng.randf_range(-1.0, 1.0)).normalized()
-		d["spins"] = float(_rng.randi_range(2, 3))
-		d["bounces"] = _rng.randi_range(3, 5)
+		d["axis"] = Vector3(_rng.randf_range(0.5, 1.0) * (-1.0 if _rng.randf() < 0.5 else 1.0), _rng.randf_range(-0.4, 0.4), _rng.randf_range(-0.8, 0.8)).normalized()
+		d["spins"] = float(_rng.randi_range(1, 2))
+		d["toss"] = TOSS * _rng.randf_range(0.85, 1.1)
+		# Neighbours swing apart in the air, so tumbling corners do not cut into each other.
+		d["sway"] = -0.45 if i % 2 == 1 else 0.2
 		d["bounced"] = 0
 		d["tumble"] = 0.0
 		d["delay"] = delay
@@ -594,12 +616,31 @@ func bump(i: int, text: String) -> void:
 	var d: Dictionary = _dice[i]
 	if not Look.reduce_motion():
 		d["hop"] = 0.0
+		d["hop_h"] = HOP
 	for l: Dictionary in _labels:
 		if float(l["t"]) < 0.0:
 			l["t"] = 0.0
 			l["text"] = text
 			l["die"] = i
 			break
+
+
+## The scoring dice lift together and keep a gold ring while the score counts up.
+func score_started(indices: Array[int]) -> void:
+	var calm: bool = Look.reduce_motion()
+	for i: int in indices:
+		var d: Dictionary = _dice[i]
+		d["counting"] = true
+		if calm:
+			d["lit"] = 1.0
+		else:
+			d["hop"] = 0.0
+			d["hop_h"] = PULSE_HOP
+
+
+## Draws the lamp in around the dice for the last hand of a table.
+func set_final_hand(on: bool) -> void:
+	_focus_to = 1.0 if on else 0.0
 
 
 func set_disabled(on: bool) -> void:
@@ -646,6 +687,8 @@ func focus_die(i: int) -> void:
 
 
 func set_charms(charms: Array[CharmDef]) -> void:
+	for l: Dictionary in _labels:
+		l["t"] = -1.0
 	for i: int in _tokens.size():
 		var t: Dictionary = _tokens[i]
 		var mi: MeshInstance3D = t["mi"]
@@ -667,16 +710,20 @@ func charm_fired(slot: int) -> void:
 
 
 func hand_scored(_total: int, rank: int, cleared: bool) -> void:
-	var calm: bool = Look.reduce_motion()
-	if rank >= Scorer.Rank.FOUR and not calm:
+	if Look.reduce_motion():
+		return
+	var q: Dictionary = LEVELS[quality]
+	var big: bool = rank >= Scorer.Rank.FOUR and bool(q["big"])
+	if big and bool(q["shake"]):
 		_push_t = 0.0
-		_push_amount = 0.07 if rank == Scorer.Rank.FIVE else 0.045
-		shake.add(0.45)
+		_push_amount = 0.06 if rank == Scorer.Rank.FIVE else 0.04
+		shake.add(0.4)
 	if cleared:
-		if not calm:
-			clock.hit_stop(0.07)
-			shake.add(0.35)
-		_shower()
+		clock.hit_stop(0.07)
+		if bool(q["shake"]):
+			shake.add(0.3)
+	if cleared or big:
+		_sparkle(1.0 if cleared else 0.4)
 
 
 func set_hint(on: bool) -> void:
@@ -750,9 +797,14 @@ func _process(delta: float) -> void:
 	var idle: bool = bool(LEVELS[quality]["idle"]) and not clock.calm
 	for i: int in _tokens.size():
 		_advance_token(i, dt, idle)
-	_advance_chips(dt)
+	_advance_sparks(dt)
+	_advance_dust(dt)
+	if _focus != _focus_to:
+		_focus = _focus_to if clock.calm else move_toward(_focus, _focus_to, dt * 3.0)
+		_table_mat.set_shader_parameter("focus", _focus)
 	for l: Dictionary in _labels:
-		if float(l["t"]) >= 0.0:
+		# With reduce motion the labels stay put until the next hand is dealt.
+		if float(l["t"]) >= 0.0 and not clock.calm:
 			l["t"] = float(l["t"]) + dt
 			if float(l["t"]) > FLOAT_TIME:
 				l["t"] = -1.0
@@ -779,7 +831,7 @@ func _advance_die(i: int, dt: float) -> bool:
 			d["delay"] = float(d["delay"]) - dt
 		else:
 			d["tumble"] = float(d["tumble"]) + dt
-			var k: float = clampf(float(d["tumble"]) / TUMBLE_TIME, 0.0, 1.0)
+			var k: float = clampf(float(d["tumble"]) / float(LEVELS[quality]["roll"]), 0.0, 1.0)
 			_tumble_pose(d, k)
 			if k >= 1.0:
 				d["tumble"] = -1.0
@@ -807,47 +859,68 @@ func _advance_die(i: int, dt: float) -> bool:
 			d["hop"] = -1.0
 			d["squash"] = 0.5
 	d["squash"] = maxf(0.0, float(d["squash"]) - dt * 4.0)
-	var target_lit: float = 1.0 if bool(d["held"]) else 0.0
+	var target_lit: float = 1.0 if bool(d["held"]) or bool(d["counting"]) else 0.0
 	d["lit"] = move_toward(float(d["lit"]), target_lit, dt * 9.0)
 	return moving
 
 
-## Scripted tumble: a throw from the back of the table with a few bounces, spinning down
-## to exactly the orientation that shows the rolled face.
+## Scripted tumble: up off the felt, down on it and two smaller bounces, spinning down to
+## exactly the orientation that shows the rolled face.
 func _tumble_pose(d: Dictionary, k: float) -> void:
 	var from: Vector3 = d["from"]
 	var to: Vector3 = d["to"]
-	var e: float = 1.0 - pow(1.0 - k, 2.4)
+	var e: float = 1.0 - pow(1.0 - k, 2.2)
 	var p: Vector3 = from.lerp(to, e)
-	var n: int = int(d["bounces"])
-	# Arc j has height 0.42^j of the drop; arc durations follow the square root of height.
-	var weights: Array[float] = []
-	var total: float = 0.0
-	for j: int in n:
-		var w: float = sqrt(pow(0.42, j)) * (0.5 if j == 0 else 1.0)
-		weights.append(w)
-		total += w
+	# Arc j has BOUNCE^j of the toss height, and lasts as long as gravity says it should.
+	var step: float = sqrt(BOUNCE)
+	var total: float = (1.0 - pow(step, ARCS)) / (1.0 - step)
 	var acc: float = 0.0
-	var y: float = 0.0
-	for j: int in n:
-		var span: float = weights[j] / total
-		if k <= acc + span or j == n - 1:
+	for j: int in ARCS:
+		var span: float = pow(step, j) / total
+		if k <= acc + span or j == ARCS - 1:
 			var u: float = clampf((k - acc) / span, 0.0, 1.0)
-			var h: float = (from.y - 0.5) * pow(0.42, j)
-			if j == 0:
-				y = h * (1.0 - u * u)
-			else:
-				y = h * 4.0 * u * (1.0 - u)
+			p.y += float(d["toss"]) * pow(BOUNCE, j) * 4.0 * u * (1.0 - u)
 			if j > int(d["bounced"]):
 				d["bounced"] = j
-				d["squash"] = 0.5 * pow(0.6, j)
-				Sfx.play("knock", randf_range(0.92, 1.08) * (1.0 + j * 0.06))
+				d["squash"] = 1.0 * pow(0.55, j - 1)
+				Sfx.play("knock", randf_range(0.92, 1.08) * (0.9 + j * 0.1))
+				if j == 1:
+					_puff(Vector3(p.x, 0.0, p.z))
 			break
 		acc += span
-	p.y = to.y + y
+	p.z += sin(minf(1.0, k * 1.4) * PI) * float(d["sway"])
 	d["pos"] = p
 	var turn: float = (1.0 - e) * float(d["spins"]) * TAU
-	d["rot"] = (d["to_q"] as Quaternion) * Quaternion(d["axis"], turn)
+	d["rot"] = (d["from_q"] as Quaternion).slerp(d["to_q"], e) * Quaternion(d["axis"], turn)
+
+
+## Felt dust kicked out from under a landing die, from the fixed pool.
+func _puff(at: Vector3) -> void:
+	for k: int in int(LEVELS[quality]["dust"]):
+		var c: Dictionary = _dust[_next_dust]
+		_next_dust = (_next_dust + 1) % DUST
+		var a: float = _rng.randf() * TAU
+		var out: Vector3 = Vector3(cos(a), 0.0, absf(sin(a)))
+		c["t"] = 0.0
+		c["p"] = at + out * 0.45 + Vector3(0.0, 0.03, 0.0)
+		c["v"] = out * _rng.randf_range(0.7, 1.3)
+
+
+func _advance_dust(dt: float) -> void:
+	for k: int in DUST:
+		var c: Dictionary = _dust[k]
+		if float(c["t"]) < 0.0:
+			continue
+		c["t"] = float(c["t"]) + dt
+		var u: float = float(c["t"]) / DUST_TIME
+		if u >= 1.0:
+			c["t"] = -1.0
+			_blobs.set_instance_transform(count + k, HIDDEN)
+			continue
+		c["p"] = (c["p"] as Vector3) + (c["v"] as Vector3) * dt * (1.0 - u)
+		var w: float = lerpf(0.3, 0.75, sqrt(u))
+		_blobs.set_instance_color(count + k, Color(_dust_color, 0.3 * (1.0 - u)))
+		_blobs.set_instance_transform(count + k, Transform3D(Basis.from_scale(Vector3(w, 1.0, w)), c["p"]))
 
 
 func _place_die(i: int) -> void:
@@ -858,7 +931,7 @@ func _place_die(i: int) -> void:
 	var sq: float = float(d["squash"])
 	if float(d["hop"]) >= 0.0:
 		var hk: float = clampf(float(d["hop"]) / HOP_TIME, 0.0, 1.0)
-		hop_y = sin(hk * PI) * 0.38
+		hop_y = sin(hk * PI) * float(d["hop_h"])
 		sq = -0.25 * sin(hk * PI)
 	var pulse: float = 1.0
 	if _hint and not Look.reduce_motion() and float(d["tumble"]) < 0.0:
@@ -876,8 +949,8 @@ func _place_die(i: int) -> void:
 	_blobs.set_instance_color(i, Color(0.0, 0.0, 0.0, lerpf(0.62, 0.8, seated) * near))
 	_blobs.set_instance_transform(i, Transform3D(Basis.from_scale(Vector3(bs, 1.0, bs)), Vector3(pos.x + 0.06, ground + 0.008, pos.z + 0.08)))
 	var lit: float = float(d["lit"])
-	var ring: float = lerpf(1.25, RING_SIZE, lit) if lit > 0.01 else 0.0
-	_rings.set_instance_color(i, Color(accent, lit))
+	var ring: float = lerpf(2.1, RING_SIZE, lit) if lit > 0.01 else 0.0
+	_rings.set_instance_color(i, Color(Look.CHIPS if bool(d["counting"]) else accent, lit))
 	_rings.set_instance_transform(i, Transform3D(Basis.from_scale(Vector3(ring, 1.0, ring)), Vector3(pos.x, ground + 0.02, pos.z)))
 
 
@@ -909,11 +982,11 @@ func _advance_token(i: int, dt: float, idle: bool) -> void:
 	var lift: float = 0.0
 	var spin: float = 0.0
 	if float(t["fire"]) >= 0.0:
-		t["fire"] = float(t["fire"]) + dt
-		var k: float = clampf(float(t["fire"]) / 0.5, 0.0, 1.0)
-		if Look.reduce_motion():
-			lift = 0.0
-		else:
+		var k: float = 0.5
+		# With reduce motion the halo stays lit until the next hand is dealt.
+		if not Look.reduce_motion():
+			t["fire"] = float(t["fire"]) + dt
+			k = clampf(float(t["fire"]) / 0.5, 0.0, 1.0)
 			lift = sin(k * PI) * 0.35
 			spin = (1.0 - pow(1.0 - k, 3.0)) * TAU
 		var hs: float = 2.4 * sin(k * PI)
@@ -924,24 +997,31 @@ func _advance_token(i: int, dt: float, idle: bool) -> void:
 	mi.transform = Transform3D(Basis(Vector3.UP, yaw + spin) * Basis(Vector3.RIGHT, TOKEN_TILT), home + Vector3(0.0, lift, 0.0))
 
 
-func _shower() -> void:
-	var cap: int = int(CHIPS * float(LEVELS[quality]["chips"]))
-	if Look.reduce_motion():
-		cap = 0
-	var colors: Array[Color] = [Look.CHIPS, Look.CHIPS, Look.MULT, Look.REROLL, Look.XMULT]
+## A burst of gold sparks out of the scoring dice, from the fixed pool.
+func _sparkle(share: float) -> void:
+	var from: Array[Vector3] = []
+	for d: Dictionary in _dice:
+		if bool(d["counting"]):
+			from.append(d["pos"])
+	if from.is_empty():
+		from.append(_rest(count / 2, false))
+	var n: int = int(CHIPS * float(LEVELS[quality]["sparks"]) * share)
+	var colors: Array[Color] = [Look.CHIPS, Look.CHIPS.lightened(0.45), Look.CHIPS, Look.IVORY]
 	var mm: MultiMesh = _chips.multimesh
-	for k: int in cap:
+	for k: int in n:
 		var c: Dictionary = _chip_state[k]
+		var a: float = _rng.randf() * TAU
+		var out: Vector3 = Vector3(cos(a), 0.0, sin(a))
 		c["t"] = 0.0
-		c["p"] = Vector3(_rng.randf_range(-2.4, 2.4), 1.6 + _rng.randf_range(0.0, 0.8), _rng.randf_range(-1.2, 0.6))
-		c["v"] = Vector3(_rng.randf_range(-1.6, 1.6), _rng.randf_range(1.2, 3.4), _rng.randf_range(-0.6, 1.4))
-		c["spin"] = Vector3(_rng.randf_range(-9, 9), _rng.randf_range(-4, 4), _rng.randf_range(-9, 9))
+		c["p"] = from[k % from.size()] + out * 0.3 + Vector3(0.0, 0.5, 0.0)
+		c["v"] = out * _rng.randf_range(0.6, 2.2) + Vector3(0.0, _rng.randf_range(2.6, 5.2), 0.0)
+		c["spin"] = Vector3(_rng.randf_range(-9.0, 9.0), _rng.randf_range(-4.0, 4.0), _rng.randf_range(-9.0, 9.0))
 		c["r"] = Basis(Vector3(_rng.randf(), 1.0, _rng.randf()).normalized(), _rng.randf() * TAU)
 		mm.set_instance_color(k, colors[k % colors.size()])
-	mm.visible_instance_count = maxi(mm.visible_instance_count, cap)
+	mm.visible_instance_count = maxi(mm.visible_instance_count, n)
 
 
-func _advance_chips(dt: float) -> void:
+func _advance_sparks(dt: float) -> void:
 	var mm: MultiMesh = _chips.multimesh
 	var live: int = 0
 	for k: int in mm.visible_instance_count:
@@ -953,8 +1033,8 @@ func _advance_chips(dt: float) -> void:
 		var v: Vector3 = c["v"]
 		v.y -= 9.0 * dt
 		var p: Vector3 = (c["p"] as Vector3) + v * dt
-		if p.y < 0.03:
-			p.y = 0.03
+		if p.y < 0.08:
+			p.y = 0.08
 			v = Vector3(v.x * 0.5, absf(v.y) * 0.35, v.z * 0.5)
 		c["v"] = v
 		c["p"] = p

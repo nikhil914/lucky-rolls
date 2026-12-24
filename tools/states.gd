@@ -1,6 +1,6 @@
 extends Node
 ## Screenshots of set states, for docs and checks. Args after --: out.png state
-## States: title, first, table, held, scoring, cleared, shop, results, settings, simple,
+## States: title, first, table, held, rolling, last, scoring, cleared, shop, results, settings, simple,
 ## and the sheets: daily, looks, stats, goals, awards, privacy.
 ## A store_ prefix (store_held) shows a later table with a longer play history.
 ## Environment: GFX sets the graphics level (high, balanced, saver, simple), CALM=1 turns
@@ -62,7 +62,9 @@ func _table(main: Node, state: String) -> void:
 		run.table = 4
 		run.charms.append(def.charms[8])
 		run.table_score = int(run.target() * 0.45)
-	if state == "held":
+	if state == "last":
+		run.hands_left = 1
+	if state == "held" or state == "rolling":
 		for i: int in 4:
 			run.held[i] = true
 	if state == "shop":
@@ -79,6 +81,12 @@ func _table(main: Node, state: String) -> void:
 		view.call("_refresh_charms")
 		view.call("_show_roll", false)
 	await _frames(60)
+	if state == "rolling":
+		run.held[1] = false
+		run.held[3] = false
+		Engine.time_scale = 0.2
+		view.call("_on_reroll")
+		await _frames(14)
 	if state == "scoring" or state == "cleared":
 		# Slow time down so the shot lands mid-animation on a slow software renderer.
 		Engine.time_scale = 0.25

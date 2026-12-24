@@ -134,3 +134,103 @@ func test_switching_to_simple_board_and_back_keeps_the_run() -> void:
 	view.rebuild_board()
 	assert_true(view.board() is DiceStage3D)
 	assert_eq(RunSnapshot.to_dict(view.run), before)
+
+
+func test_held_dice_stay_put_while_the_rest_roll() -> void:
+	var s: DiceStage3D = await _stage()
+	for i: int in 5:
+		s.show_face(i, 4, i < 2, false)
+	s.finish_motion()
+	var before: Vector3 = s._dice[0]["pos"]
+	for i: int in 5:
+		s.show_face(i, 4 if i < 2 else 2, i < 2, false, i >= 2, 0.0)
+	await wait_physics_frames(4)
+	assert_eq(s._dice[0]["pos"], before, "held die does not move")
+	assert_false(s.is_tumbling(0))
+	assert_true(s.is_tumbling(3))
+	assert_gt((s._dice[0]["pos"] as Vector3).y, (s._rest(3, false) as Vector3).y, "held dice sit higher")
+
+
+func test_effects_come_from_fixed_pools() -> void:
+	var s: DiceStage3D = await _stage()
+	var nodes: int = s.find_children("*", "", true, false).size()
+	for round_no: int in 6:
+		for i: int in 5:
+			s.show_face(i, 1 + round_no, false, true, true, 0.0)
+		s.finish_motion()
+		for i: int in 5:
+			s._puff(Vector3.ZERO)
+		s.score_started([0, 1, 2, 3, 4] as Array[int])
+		s.bump(0, "+6")
+		s.hand_scored(900, Scorer.Rank.FIVE, true)
+		await wait_physics_frames(2)
+	assert_eq(s.find_children("*", "", true, false).size(), nodes, "no nodes made while playing")
+	assert_lte(s._chips.multimesh.visible_instance_count, DiceStage3D.CHIPS)
+
+
+func test_lower_quality_means_fewer_effects() -> void:
+	var s: DiceStage3D = await _stage()
+	var last: int = 1000
+	for level: String in ["high", "balanced", "saver"]:
+		s.apply_quality(level)
+		s._chips.multimesh.visible_instance_count = 0
+		s.hand_scored(900, Scorer.Rank.PAIR, true)
+		var shown: int = s._chips.multimesh.visible_instance_count
+		assert_lt(shown, last, level)
+		assert_gt(shown, 0, level)
+		last = shown
+	s._chips.multimesh.visible_instance_count = 0
+	s.hand_scored(900, Scorer.Rank.FIVE, false)
+	assert_eq(s._chips.multimesh.visible_instance_count, 0, "saver keeps sparks for a cleared table")
+
+
+func test_reduce_motion_keeps_every_cue_on_screen() -> void:
+	Save.data["reduce_motion"] = true
+	var def: RunDef = load("res://data/run.tres")
+	var run: RunState = RunState.new(def, 4242)
+	run.charms.append(def.charms[0])
+	for i: int in 5:
+		run.faces[i] = 6
+	var view: LuckyView = LuckyView.new()
+	view.setup(run, Look.MULT)
+	add_child_autofree(view)
+	await wait_physics_frames(2)
+	var s: DiceStage3D = view.board() as DiceStage3D
+	s.show_face(0, 6, true, true)
+	assert_eq(float(s._dice[0]["lit"]), 1.0, "hold ring is up at once")
+	view._on_play()
+	await wait_physics_frames(3)
+	assert_true(view._busy, "the score waits to be read")
+	for i: int in 5:
+		assert_true(bool(s._dice[i]["counting"]), "die %d is marked" % i)
+		assert_eq(float(s._dice[i]["hop"]), -1.0, "die %d does not hop" % i)
+	assert_true(view._tiles[0].fired, "the charm stays lit")
+	assert_true(view._meter.is_met(), "the meter shows the target is met")
+	assert_ne(view._total_l.text, "…")
+	assert_eq(s.shake.amount(), 0.0)
+	assert_eq(s._chips.multimesh.visible_instance_count, 0)
+
+
+func test_cleared_banner_keeps_words_whole() -> void:
+	Save.data["reduce_motion"] = true
+	var def: RunDef = load("res://data/run.tres")
+	var view: LuckyView = LuckyView.new()
+	view.setup(RunState.new(def, 1), Look.MULT)
+	view.size = Vector2(1000, 1600)
+	add_child_autofree(view)
+	await wait_physics_frames(2)
+	view._show_cleared_banner()
+	await wait_physics_frames(2)
+	var plate: Control = view._banner.get_child(0)
+	assert_gt(plate.size.x, plate.size.y, "wider than tall")
+
+
+func test_flat_board_marks_the_counted_dice_too() -> void:
+	Save.data["reduce_motion"] = true
+	var s: DiceStage2D = DiceStage2D.new()
+	add_child_autofree(s)
+	s.score_started([1, 3] as Array[int])
+	assert_true(s._dice[1].counting)
+	assert_false(s._dice[0].counting)
+	s.show_face(1, 2, false, false)
+	assert_false(s._dice[1].counting, "cleared for the next hand")
