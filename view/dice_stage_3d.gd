@@ -1,11 +1,11 @@
 class_name DiceStage3D
 extends DiceStage
-## The table in 3D: a felt dice table under a warm sun, five chunky dice, a wooden rail at
+## The table in 3D: a felt dice table under a warm lamp, five chunky dice, a wooden rail at
 ## the front where held dice rest and a shelf of charm tokens at the back, seen through a
 ## fixed orthographic camera.
 ##
-## Built for the GL Compatibility renderer: one sun (shadows on High only, from the table
-## itself), blob shadows under the dice, vertex colours so a few materials serve every
+## Built for the GL Compatibility renderer: one lamp without shadow maps, blob shadows under
+## the dice and shaded edges on the felt, so every quality level is lit the same; vertex colours so a few materials serve every
 ## piece, and pooled effects. The rules pick every face; the dice only tumble toward it.
 
 const PITCH: float = 57.0
@@ -21,6 +21,9 @@ const FELT_HALF: Vector2 = Vector2(3.5, 1.96)
 const FELT_MID_Z: float = 0.16
 const FRAME_W: float = 0.4
 const FRAME_TOP: float = 0.24
+## Where the rail starts, seen from a die moving onto it.
+const RAIL_EDGE: float = 0.9
+const RING_SIZE: float = 1.56
 const BRASS: Color = Color("#c79a4b")
 const TOKEN_TILT: float = -0.6
 const TUMBLE_TIME: float = 0.62
@@ -33,9 +36,9 @@ const LABELS: int = 8
 ## Scene bounds used to fit the camera: table, frame and shelf.
 const BOUNDS: AABB = AABB(Vector3(-3.95, -0.2, -2.78), Vector3(7.9, 1.4, 5.35))
 const LEVELS: Dictionary = {
-	"high": {"shadows": true, "msaa": Viewport.MSAA_2X, "scale": 1.0, "chips": 1.0, "idle": true, "detail": 2},
-	"balanced": {"shadows": false, "msaa": Viewport.MSAA_2X, "scale": 0.85, "chips": 0.5, "idle": true, "detail": 1},
-	"saver": {"shadows": false, "msaa": Viewport.MSAA_DISABLED, "scale": 0.7, "chips": 0.25, "idle": false, "detail": 0},
+	"high": {"msaa": Viewport.MSAA_2X, "scale": 1.0, "chips": 1.0, "idle": true, "detail": 2},
+	"balanced": {"msaa": Viewport.MSAA_2X, "scale": 0.85, "chips": 0.5, "idle": true, "detail": 1},
+	"saver": {"msaa": Viewport.MSAA_DISABLED, "scale": 0.7, "chips": 0.25, "idle": false, "detail": 0},
 }
 
 ## What a piece of the table is made of, written into UV.x for the table shader.
@@ -44,13 +47,15 @@ const MARK_CLOTH: float = 0.5
 const MARK_BRASS: float = 1.0
 const HIDDEN: Transform3D = Transform3D(Vector3.ZERO, Vector3.ZERO, Vector3.ZERO, Vector3.ZERO)
 
+## The Compatibility renderer lights in display space, so vertex and instance colours are
+## used as they are. Soft shadows are black instances, dust puffs are felt-coloured ones.
 const BLOB_SHADER: String = """
 shader_type spatial;
 render_mode unshaded, blend_mix, depth_draw_never, cull_disabled, shadows_disabled;
 void fragment() {
 	float r = length(UV - vec2(0.5)) * 2.0;
-	ALBEDO = vec3(0.0);
-	ALPHA = (1.0 - smoothstep(0.25, 1.0, r)) * 0.5 * COLOR.a;
+	ALBEDO = COLOR.rgb;
+	ALPHA = (1.0 - smoothstep(0.35, 1.0, r)) * COLOR.a;
 }
 """
 
@@ -60,25 +65,98 @@ render_mode unshaded, blend_add, depth_draw_never, cull_disabled, shadows_disabl
 void fragment() {
 	float r = length(UV - vec2(0.5)) * 2.0;
 	float a = 1.0 - smoothstep(0.0, 1.0, r);
-	ALBEDO = COLOR.rgb * a * a * 0.6;
+	ALBEDO = COLOR.rgb * a * a * 0.8 * COLOR.a;
 }
 """
 
-## Lit like the rest, but pips and stars on faces that do not point up fade toward the
-## body colour, so the face that counts is the one that reads.
+## A crisp rounded-square bezel with a short soft edge, laid round the foot of a die.
+const RING_SHADER: String = """
+shader_type spatial;
+render_mode unshaded, blend_mix, depth_draw_never, cull_disabled, shadows_disabled;
+void fragment() {
+	vec2 q = abs(UV - vec2(0.5)) * 2.0 - vec2(0.42);
+	float d = length(max(q, vec2(0.0))) - 0.34;
+	float line = 1.0 - smoothstep(0.045, 0.07, abs(d));
+	float soft = (1.0 - smoothstep(0.0, 0.22, d)) * 0.45;
+	ALBEDO = COLOR.rgb;
+	ALPHA = max(line, soft) * COLOR.a;
+}
+"""
+
+## Matte resin under a warm lamp. Shade comes from world height and facing, not from the
+## mesh, so it stays put while a die turns: the top is warm and bright, the sides are cooler
+## and darken toward the felt. Marks on faces that do not point up fade toward the body
+## colour, so the face that counts is the one that reads.
 const DICE_SHADER: String = """
 shader_type spatial;
 uniform vec3 body = vec3(0.95);
-uniform float rough = 0.6;
-uniform float spec = 0.45;
+uniform float rough = 0.66;
+uniform float spec = 0.3;
+varying float height;
+void vertex() {
+	height = (MODEL_MATRIX * vec4(VERTEX, 1.0)).y;
+}
 void fragment() {
 	vec3 wn = normalize((INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz);
-	float up = smoothstep(0.6, 0.9, wn.y);
-	ALBEDO = mix(COLOR.rgb, body, UV.x * (1.0 - up) * 0.62);
+	float up = smoothstep(0.55, 0.9, wn.y);
+	vec3 c = mix(COLOR.rgb, body, UV.x * (1.0 - up) * 0.72);
+	float skirt = mix(0.58, 1.0, smoothstep(0.0, 0.75, height));
+	vec3 tint = mix(vec3(0.8, 0.84, 0.96) * skirt, vec3(1.0, 0.985, 0.95), smoothstep(0.05, 0.75, wn.y));
+	ALBEDO = c * tint;
 	ROUGHNESS = rough;
 	SPECULAR = spec;
-	RIM = 0.3;
-	RIM_TINT = 0.5;
+}
+"""
+
+## Baize, wood and brass in one material, told apart by UV.x. A pool of lamp light falls off
+## toward the frame, `focus` tightens it for the last hand, and the felt darkens where it
+## meets the wood. detail 0 leaves out the fibres and the grain.
+const TABLE_SHADER: String = """
+shader_type spatial;
+uniform float detail = 1.0;
+uniform float focus = 0.0;
+uniform vec2 pool = vec2(4.6, 3.3);
+uniform vec2 felt_half = vec2(100.0);
+uniform float felt_mid = 0.0;
+varying vec3 at;
+float hash(vec2 p) {
+	p = fract(p * vec2(0.1031, 0.1030));
+	p += dot(p, p.yx + 33.33);
+	return fract((p.x + p.y) * p.x);
+}
+void vertex() {
+	at = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+}
+void fragment() {
+	vec3 c = COLOR.rgb;
+	float lamp = 1.0 - smoothstep(0.2, 1.1 - focus * 0.25, length((at.xz - vec2(0.0, -0.1)) / pool));
+	c *= mix(0.62 - focus * 0.22, 1.3, lamp);
+	if (UV.x > 0.75) {
+		ROUGHNESS = 0.45;
+		SPECULAR = 0.6;
+	} else if (UV.x > 0.25) {
+		if (detail > 0.5) {
+			float nap = hash(floor(at.xz * 74.0)) * 0.6 + hash(floor(at.xz * vec2(24.0, 60.0))) * 0.4;
+			c *= 0.9 + nap * 0.2;
+		}
+		vec2 q = felt_half - abs(at.xz - vec2(0.0, felt_mid));
+		c *= mix(0.55, 1.0, smoothstep(0.0, 0.42, min(q.x, q.y)));
+		// The printed line round the rolling area.
+		vec2 l = abs(at.xz - vec2(0.0, felt_mid - 0.62)) - vec2(felt_half.x - 0.2, felt_half.y - 1.04);
+		float ring = abs(length(max(l + 0.3, vec2(0.0))) + min(max(l.x + 0.3, l.y + 0.3), 0.0) - 0.3);
+		c = mix(c, c * 1.75 + vec3(0.012), 1.0 - smoothstep(0.012, 0.03, ring));
+		ROUGHNESS = 0.94;
+		SPECULAR = 0.12;
+	} else {
+		if (detail > 0.5) {
+			vec2 g = mix(at.xz, at.zx, UV.y);
+			float wave = sin(g.y * 38.0 + sin(g.x * 1.1) * 2.4 + at.y * 21.0) * 0.5 + sin(g.y * 91.0 + sin(g.x * 2.3 + 1.0) * 1.7) * 0.3;
+			c *= 0.96 + wave * 0.11;
+		}
+		ROUGHNESS = 0.68;
+		SPECULAR = 0.3;
+	}
+	ALBEDO = c;
 }
 """
 
@@ -103,21 +181,21 @@ var _container: SubViewportContainer
 var _vp: SubViewport
 var _world: Node3D
 var _cam: Camera3D
-var _sun: DirectionalLight3D
 var _env: Environment
 var _overlay: Control
 var _felt: MeshInstance3D
 var _wood: MeshInstance3D
 var _floor: MeshInstance3D
 var _dice_mat: ShaderMaterial
-var _felt_mat: StandardMaterial3D
-var _wood_mat: StandardMaterial3D
+var _table_mat: ShaderMaterial
 var _floor_mat: ShaderMaterial
 var _blob_mat: ShaderMaterial
 var _glow_mat: ShaderMaterial
+var _ring_mat: ShaderMaterial
 ## Soft shadows, one instance per die, drawn in one call.
 var _blobs: MultiMesh
-var _glows: MultiMesh
+## Bezels round held and scoring dice.
+var _rings: MultiMesh
 var _halos: MultiMesh
 var _dice: Array[Dictionary] = []
 var _tokens: Array[Dictionary] = []
@@ -190,21 +268,34 @@ func _ready() -> void:
 
 func _make_materials() -> void:
 	_dice_mat = shader_material(DICE_SHADER)
-	_felt_mat = table_material()
-	_wood_mat = table_material()
+	_table_mat = shader_material(TABLE_SHADER)
+	_table_mat.set_shader_parameter("felt_half", FELT_HALF)
+	_table_mat.set_shader_parameter("felt_mid", FELT_MID_Z)
 	_floor_mat = shader_material(FLOOR_SHADER)
 	_blob_mat = shader_material(BLOB_SHADER)
 	_blob_mat.render_priority = -1
 	_glow_mat = shader_material(GLOW_SHADER)
+	_ring_mat = shader_material(RING_SHADER)
 
 
-## Matte cloth and satin wood share one look, for the table and the title's mat.
-static func table_material() -> StandardMaterial3D:
-	var m: StandardMaterial3D = StandardMaterial3D.new()
-	m.vertex_color_use_as_albedo = true
-	m.roughness = 0.9
-	m.metallic_specular = 0.25
-	return m
+## The parlour lamp: a warm key from above and to the left, over cool slate fill.
+static func lamp() -> DirectionalLight3D:
+	var sun: DirectionalLight3D = DirectionalLight3D.new()
+	sun.rotation_degrees = Vector3(-62.0, -32.0, 0.0)
+	sun.light_color = Color("#ffe9cb")
+	sun.light_energy = 0.98
+	return sun
+
+
+static func parlour() -> Environment:
+	var env: Environment = Environment.new()
+	env.background_mode = Environment.BG_COLOR
+	env.background_color = Ui.BG
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_color = Color("#aebbd6")
+	env.ambient_light_energy = 0.5
+	env.tonemap_mode = Environment.TONE_MAPPER_LINEAR
+	return env
 
 
 static func shader_material(code: String) -> ShaderMaterial:
@@ -216,25 +307,11 @@ static func shader_material(code: String) -> ShaderMaterial:
 
 
 func _build_world() -> void:
-	_env = Environment.new()
-	_env.background_mode = Environment.BG_COLOR
-	_env.background_color = Ui.BG
-	_env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	_env.ambient_light_color = Color("#d9cdb8")
-	_env.ambient_light_energy = 0.42
-	_env.tonemap_mode = Environment.TONE_MAPPER_LINEAR
+	_env = parlour()
 	var we: WorldEnvironment = WorldEnvironment.new()
 	we.environment = _env
 	_world.add_child(we)
-	_sun = DirectionalLight3D.new()
-	_sun.rotation_degrees = Vector3(-50.0, -35.0, 0.0)
-	_sun.light_color = Color("#ffe6c2")
-	_sun.light_energy = 0.85
-	_sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
-	_sun.directional_shadow_max_distance = 32.0
-	_sun.shadow_opacity = 0.7
-	_sun.shadow_blur = 1.5
-	_world.add_child(_sun)
+	_world.add_child(lamp())
 	_cam = Camera3D.new()
 	_cam.projection = Camera3D.PROJECTION_ORTHOGONAL
 	_cam.keep_aspect = Camera3D.KEEP_WIDTH
@@ -250,11 +327,11 @@ func _build_world() -> void:
 	_floor.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_world.add_child(_floor)
 	_felt = MeshInstance3D.new()
-	_felt.material_override = _felt_mat
+	_felt.material_override = _table_mat
 	_felt.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_world.add_child(_felt)
 	_wood = MeshInstance3D.new()
-	_wood.material_override = _wood_mat
+	_wood.material_override = _table_mat
 	_world.add_child(_wood)
 
 
@@ -283,7 +360,7 @@ func _build_wood(rail: Color, felt: Color) -> ArrayMesh:
 	box.call(Vector3(FELT_HALF.x * 2.0 - 0.12, RAIL_TOP + 0.1, RAIL_DEPTH), Vector3(0.0, RAIL_TOP - (RAIL_TOP + 0.1) * 0.5, HELD_Z), rail, 0.06)
 	MeshKit.mark(MARK_CLOTH)
 	for i: int in count:
-		box.call(Vector3(1.14, 0.02, 1.02), Vector3(_seat_x(i), RAIL_TOP - 0.006, HELD_Z), felt.darkened(0.35), 0.009, 1)
+		box.call(Vector3(1.14, 0.02, 1.02), Vector3(_seat_x(i), RAIL_TOP - 0.006, HELD_Z), felt.darkened(0.15), 0.009, 1)
 	# The charm shelf behind the table.
 	MeshKit.mark(MARK_WOOD, 0.0)
 	box.call(Vector3(7.3, 0.7, 0.62), Vector3(0.0, SHELF_TOP - 0.35, SHELF_Z), rail.darkened(0.06), 0.1)
@@ -324,7 +401,7 @@ func _quads(n: int, mat: Material) -> MultiMesh:
 
 func _build_dice() -> void:
 	_blobs = _quads(count, _blob_mat)
-	_glows = _quads(count, _glow_mat)
+	_rings = _quads(count, _ring_mat)
 	for i: int in count:
 		var mi: MeshInstance3D = MeshInstance3D.new()
 		mi.material_override = _dice_mat
@@ -332,7 +409,7 @@ func _build_dice() -> void:
 		_world.add_child(mi)
 		var rest: Vector3 = _rest(i, false)
 		_dice.append({
-			"mi": mi,
+			"mi": mi, "rot_from": Quaternion.IDENTITY, "rot_to": Quaternion.IDENTITY,
 			"faces": PackedInt32Array([1, 2, 3, 4, 5, 6]), "face": 1, "shown": 0,
 			"held": false, "scoring": false,
 			"pos": rest, "rot": Quaternion.IDENTITY,
@@ -378,11 +455,11 @@ func apply_quality(level: String) -> void:
 	if _vp == null:
 		return
 	var q: Dictionary = LEVELS[quality]
-	_sun.shadow_enabled = bool(q["shadows"])
 	for i: int in _dice.size():
 		_set_mesh(i)
 	_vp.msaa_3d = q["msaa"]
 	# Compatibility in 4.6 honours scaling_3d_scale with the bilinear mode.
+	_table_mat.set_shader_parameter("detail", 0.0 if quality == "saver" else 1.0)
 	_vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
 	_vp.scaling_3d_scale = float(q["scale"])
 
@@ -392,17 +469,21 @@ func apply_look(style: Dictionary) -> void:
 	if _felt == null:
 		return
 	var felt: Color = style.get("felt", Color("#1f4a42"))
-	_felt.mesh = MeshKit.rounded_box(Vector3(FELT_HALF.x * 2.0 + 0.1, 0.2, FELT_HALF.y * 2.0 + 0.1), 0.02, felt, 1)
+	var cloth: SurfaceTool = SurfaceTool.new()
+	cloth.begin(Mesh.PRIMITIVE_TRIANGLES)
+	MeshKit.mark(MARK_CLOTH)
+	MeshKit.add_rounded_box(cloth, Transform3D.IDENTITY, Vector3(FELT_HALF.x * 2.0 + 0.1, 0.2, FELT_HALF.y * 2.0 + 0.1), 0.02, felt, 1)
+	MeshKit.mark()
+	_felt.mesh = cloth.commit()
 	_felt.position = Vector3(0.0, -0.1, FELT_MID_Z)
 	_wood.mesh = _build_wood(style.get("rail", Color("#8f5f33")), felt)
 	var gloss: bool = bool(style.get("gloss", false))
-	_dice_mat.set_shader_parameter("rough", 0.3 if gloss else 0.6)
-	_dice_mat.set_shader_parameter("spec", 0.62 if gloss else 0.45)
+	_dice_mat.set_shader_parameter("rough", 0.46 if gloss else 0.66)
+	_dice_mat.set_shader_parameter("spec", 0.5 if gloss else 0.3)
 	var body: Color = style.get("dice", Look.IVORY)
 	_dice_mat.set_shader_parameter("body", Vector3(body.r, body.g, body.b))
 	_floor_mat.set_shader_parameter("lamp", felt.darkened(0.45).lerp(Color("#3a2f22"), 0.35))
 	_floor_mat.set_shader_parameter("dark", Ui.BG)
-	_env.ambient_light_color = Color("#d9cdb8").lerp(felt.lightened(0.4), 0.15)
 	for i: int in _dice.size():
 		_set_mesh(i)
 
@@ -432,8 +513,13 @@ func show_face(i: int, f: int, held: bool, scoring: bool, tumble: bool = false, 
 	d["held"] = held
 	var calm: bool = Look.reduce_motion()
 	if held != was_held:
+		# A held die squares up in its seat; a freed one goes back to lying a little askew.
+		d["rot_from"] = d["rot"]
+		d["rot_to"] = _lie(i, f, held)
 		if calm:
 			d["pos"] = _rest(i, held)
+			d["rot"] = d["rot_to"]
+			d["lit"] = 1.0 if held else 0.0
 			d["slide"] = -1.0
 		elif float(d["tumble"]) < 0.0:
 			d["slide_from"] = d["pos"]
@@ -456,8 +542,9 @@ func show_face(i: int, f: int, held: bool, scoring: bool, tumble: bool = false, 
 		d["shown"] = f
 		d["slide"] = -1.0
 	elif float(d["tumble"]) < 0.0 and int(d["shown"]) != f:
-		_rng.seed = hash([i, f, _rolls, 1])
-		d["rot"] = MeshKit.face_up(MeshKit.slot_of(d["faces"], f), _rng.randf_range(-0.15, 0.15))
+		d["rot"] = _lie(i, f, held)
+		d["rot_from"] = d["rot"]
+		d["rot_to"] = d["rot"]
 		d["shown"] = f
 		if float(d["slide"]) < 0.0:
 			d["pos"] = _rest(i, held)
@@ -466,13 +553,20 @@ func show_face(i: int, f: int, held: bool, scoring: bool, tumble: bool = false, 
 		d["pos"] = _rest(i, held)
 	elif float(d["tumble"]) >= 0.0:
 		# Told something new mid-tumble: keep tumbling, but toward the new spot and face.
-		d["to"] = _rest(i, held) + (d.get("jitter", Vector3.ZERO) as Vector3)
-		if int(d["shown"]) != f:
-			d["to_q"] = MeshKit.face_up(MeshKit.slot_of(d["faces"], f), 0.0)
+		d["to"] = _rest(i, held) + (Vector3.ZERO if held else d.get("jitter", Vector3.ZERO) as Vector3)
+		if int(d["shown"]) != f or held != was_held:
+			d["to_q"] = _lie(i, f, held)
 			d["shown"] = f
 	_buttons_a11y(i)
 	_place_die(i)
 	_overlay.queue_redraw()
+
+
+## How a resting die lies: the face up, square in a seat, slightly turned on the felt.
+func _lie(i: int, f: int, held: bool) -> Quaternion:
+	_rng.seed = hash([i, f, _rolls, 1])
+	var yaw: float = 0.0 if held else _rng.randf_range(-0.13, 0.13)
+	return MeshKit.face_up(MeshKit.slot_of(_dice[i]["faces"], f), yaw)
 
 
 func _buttons_a11y(i: int) -> void:
@@ -593,6 +687,7 @@ func set_hint(on: bool) -> void:
 func finish_motion() -> void:
 	for i: int in _dice.size():
 		var d: Dictionary = _dice[i]
+		var held_moved: bool = float(d["slide"]) >= 0.0
 		d["slide"] = -1.0
 		if float(d["tumble"]) >= 0.0:
 			d["tumble"] = -1.0
@@ -601,6 +696,8 @@ func finish_motion() -> void:
 			landed.emit(i)
 		else:
 			d["pos"] = _rest(i, bool(d["held"]))
+			if held_moved:
+				d["rot"] = d["rot_to"]
 		_place_die(i)
 
 
@@ -699,6 +796,7 @@ func _advance_die(i: int, dt: float) -> bool:
 		var p: Vector3 = (d["slide_from"] as Vector3).lerp(to, e)
 		p.y += sin(k2 * PI) * 0.22
 		d["pos"] = p
+		d["rot"] = (d["rot_from"] as Quaternion).slerp(d["rot_to"], e)
 		if k2 >= 1.0:
 			d["slide"] = -1.0
 			d["pos"] = to
@@ -710,7 +808,7 @@ func _advance_die(i: int, dt: float) -> bool:
 			d["squash"] = 0.5
 	d["squash"] = maxf(0.0, float(d["squash"]) - dt * 4.0)
 	var target_lit: float = 1.0 if bool(d["held"]) else 0.0
-	d["lit"] = move_toward(float(d["lit"]), target_lit, dt * 6.0)
+	d["lit"] = move_toward(float(d["lit"]), target_lit, dt * 9.0)
 	return moving
 
 
@@ -769,13 +867,18 @@ func _place_die(i: int) -> void:
 	var s: Vector3 = Vector3(1.0 + sq * 0.12, 1.0 - sq * 0.15, 1.0 + sq * 0.12) * pulse
 	var basis: Basis = Basis(d["rot"])
 	mi.transform = Transform3D(Basis.from_scale(s) * basis, pos + Vector3(0.0, hop_y - (1.0 - s.y) * 0.5, 0.0))
-	var ground: float = RAIL_TOP if bool(d["held"]) and float(d["tumble"]) < 0.0 else 0.0
+	# 0 on the felt, 1 on the rail: a die in its seat sits on a smaller, darker shadow.
+	var seated: float = smoothstep(RAIL_EDGE - 0.5, RAIL_EDGE, pos.z)
+	var ground: float = RAIL_TOP * roundf(seated)
 	var height: float = maxf(0.0, pos.y + hop_y - 0.5 - ground)
-	var bs: float = 1.5 * clampf(1.0 - height * 0.35, 0.45, 1.0)
+	var near: float = clampf(1.0 - height * 0.4, 0.35, 1.0)
+	var bs: float = lerpf(1.62, 1.3, seated) * near
+	_blobs.set_instance_color(i, Color(0.0, 0.0, 0.0, lerpf(0.62, 0.8, seated) * near))
 	_blobs.set_instance_transform(i, Transform3D(Basis.from_scale(Vector3(bs, 1.0, bs)), Vector3(pos.x + 0.06, ground + 0.008, pos.z + 0.08)))
-	var gs: float = 1.55 * float(d["lit"])
-	_glows.set_instance_color(i, accent)
-	_glows.set_instance_transform(i, Transform3D(Basis.from_scale(Vector3(gs, 1.0, gs)), Vector3(pos.x, RAIL_TOP + 0.012, HELD_Z)))
+	var lit: float = float(d["lit"])
+	var ring: float = lerpf(1.25, RING_SIZE, lit) if lit > 0.01 else 0.0
+	_rings.set_instance_color(i, Color(accent, lit))
+	_rings.set_instance_transform(i, Transform3D(Basis.from_scale(Vector3(ring, 1.0, ring)), Vector3(pos.x, ground + 0.02, pos.z)))
 
 
 func _place_all() -> void:
@@ -910,13 +1013,13 @@ func _draw_overlay() -> void:
 		var s: float = r.size.x
 		var tumbling: bool = float(d["tumble"]) >= 0.0
 		if bool(d["scoring"]) and not tumbling:
-			var bar: Rect2 = Rect2(Vector2(r.get_center().x - s * 0.28, r.end.y + s * 0.06), Vector2(s * 0.56, maxf(6.0, s * 0.055)))
+			var bar: Rect2 = Rect2(Vector2(r.get_center().x - s * 0.28, r.end.y + s * 0.05), Vector2(s * 0.56, maxf(7.0, s * 0.07)))
 			_overlay.draw_style_box(Ui.box(Look.CHIPS, int(bar.size.y * 0.5)), bar)
 		if bool(d["held"]) and not tumbling:
-			var tab_w: float = s * 0.74
-			var tab: Rect2 = Rect2(Vector2(r.get_center().x - tab_w * 0.5, r.end.y + s * 0.16), Vector2(tab_w, s * 0.24))
+			var tab_w: float = s * 0.84
+			var tab: Rect2 = Rect2(Vector2(r.get_center().x - tab_w * 0.5, r.end.y + s * 0.15), Vector2(tab_w, s * 0.29))
 			_overlay.draw_style_box(Ui.box(accent, int(tab.size.y * 0.5)), tab)
-			_overlay.draw_string(font, Vector2(tab.position.x, tab.position.y + tab.size.y * 0.78), Str.HELD_TAG, HORIZONTAL_ALIGNMENT_CENTER, tab.size.x, Look.CAPTION - 8, Ui.BG)
+			_overlay.draw_string(font, Vector2(tab.position.x, tab.position.y + tab.size.y * 0.78), Str.HELD_TAG, HORIZONTAL_ALIGNMENT_CENTER, tab.size.x, Look.CAPTION - 4, Ui.BG)
 		if i < _buttons.size() and _buttons[i].has_focus():
 			_overlay.draw_arc(r.get_center(), s * 0.68, 0, TAU, 48, Ui.TEXT, 4.0, true)
 	if _hint and not _disabled:

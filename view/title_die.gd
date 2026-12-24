@@ -25,19 +25,12 @@ func _ready() -> void:
 	add_child(_vp)
 	var world: Node3D = Node3D.new()
 	_vp.add_child(world)
-	var env: Environment = Environment.new()
+	var env: Environment = DiceStage3D.parlour()
 	env.background_mode = Environment.BG_CLEAR_COLOR
-	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color("#d9cdb8")
-	env.ambient_light_energy = 0.45
 	var we: WorldEnvironment = WorldEnvironment.new()
 	we.environment = env
 	world.add_child(we)
-	var sun: DirectionalLight3D = DirectionalLight3D.new()
-	sun.rotation_degrees = Vector3(-50.0, -35.0, 0.0)
-	sun.light_color = Color("#ffe6c2")
-	sun.light_energy = 0.85
-	world.add_child(sun)
+	world.add_child(DiceStage3D.lamp())
 	var cam: Camera3D = Camera3D.new()
 	cam.projection = Camera3D.PROJECTION_ORTHOGONAL
 	cam.keep_aspect = Camera3D.KEEP_HEIGHT
@@ -56,10 +49,12 @@ func _ready() -> void:
 	world.add_child(_die)
 	var mat_disc: MeshInstance3D = MeshInstance3D.new()
 	mat_disc.mesh = _mat_mesh(style["felt"], style["rail"])
-	mat_disc.material_override = DiceStage3D.table_material()
+	var table: ShaderMaterial = DiceStage3D.shader_material(DiceStage3D.TABLE_SHADER)
+	table.set_shader_parameter("pool", Vector2(1.7, 1.7))
+	mat_disc.material_override = table
 	world.add_child(mat_disc)
 	_blob = MeshInstance3D.new()
-	_blob.mesh = MeshKit.flat_quad(1.0)
+	_blob.mesh = MeshKit.flat_quad(1.0, Color(0.0, 0.0, 0.0, 0.62))
 	_blob.material_override = DiceStage3D.shader_material(DiceStage3D.BLOB_SHADER)
 	world.add_child(_blob)
 	_t = ROLL if Look.reduce_motion() else 0.0

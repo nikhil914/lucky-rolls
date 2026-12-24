@@ -136,7 +136,7 @@ func _make_board() -> DiceStage:
 		b3.quality = Graphics.level()
 		b3.look_style = table_style()
 		b = b3
-	b.accent = accent
+	b.accent = Look.HOLD
 	b.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	b.tapped.connect(_on_die)
 	b.landed.connect(_on_landed)

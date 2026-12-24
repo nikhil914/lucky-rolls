@@ -139,8 +139,8 @@ static func _ring_n(n: Vector2, a: float) -> Vector3:
 
 
 ## A unit quad on the XZ plane facing up, for soft blob shadows and glows.
-static func flat_quad(size: float = 1.0) -> ArrayMesh:
-	var key: String = "quad|%s" % size
+static func flat_quad(size: float = 1.0, color: Color = Color.WHITE) -> ArrayMesh:
+	var key: String = "quad|%s|%s" % [size, color.to_html()]
 	if _cache.has(key):
 		return _cache[key]
 	var st: SurfaceTool = _begin()
@@ -153,7 +153,7 @@ static func flat_quad(size: float = 1.0) -> ArrayMesh:
 			tri = [tri[0], tri[2], tri[1]]
 		for i: int in tri:
 			st.set_normal(Vector3.UP)
-			st.set_color(Color.WHITE)
+			st.set_color(color)
 			st.set_uv(uvs[i])
 			st.add_vertex(pts[i])
 	var m: ArrayMesh = st.commit()

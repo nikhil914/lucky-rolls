@@ -6,7 +6,8 @@ extends Control
 signal tapped(index: int)
 signal landed(index: int)
 
-var accent: Color = Look.MULT
+## Marks held dice.
+var accent: Color = Look.HOLD
 var count: int = RunState.DICE
 
 

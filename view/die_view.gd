@@ -21,7 +21,7 @@ var index: int = 0
 var face: int = 1
 var held: bool = false
 var scoring: bool = false
-var accent: Color = Look.MULT
+var accent: Color = Look.HOLD
 ## 0 on the table, 1 fully lifted.
 var lift: float = 0.0:
 	set(v):
