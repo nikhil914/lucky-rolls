@@ -28,7 +28,7 @@ const BASE: float = 0.22
 const SLOW: float = 0.4
 
 const DIE_SIZE: float = 176.0
-const TILE_H: float = 200.0
+const TILE_H: float = 288.0
 ## Rising major pentatonic, used for the steps of a score.
 const STEPS: Array[float] = [1.0, 1.125, 1.25, 1.5, 1.6667, 2.0, 2.25, 2.5, 3.0, 3.3333, 4.0]
 

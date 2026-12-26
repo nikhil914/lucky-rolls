@@ -74,7 +74,8 @@ All paths are relative to the repository root.
 | `tools/` | `make_data.gd` regenerates the balance data. Run with `godot --headless --path . -s res://tools/make_data.gd`. The tuning tables live at the top of that script. `test.sh`, `build_apk.sh` and `shot.sh` (+ `shot.gd`) run the tests, export the APK and take screenshots |
 | `tests/unit/` | GUT tests (97): rules, streak, goals, stats, awards and looks, progress and save migration, feel and quality, the 3D stage, safe area and touch sizes |
 | `kit/` | Shell shared with the other small games, first copied from [`apps/_kit/`](https://github.com/nikhil914/rolling-towers/tree/main/apps/_kit) in rolling-towers and now kept here: `save.gd` (JSON save in `user://save.json`), `sfx.gd` (synthesised tones and haptics), `shell.gd` (title, level grid, settings, results, Android back), `ui.gd`, `star_row.gd`, Fredoka font and its OFL licence |
-| `icon/` | `icon_192.png`, adaptive `foreground.png`, `background.png` and `monochrome.png` (432x432), drawn by `tools/make_store_art.py` |
+| `icon/` | `icon_192.png`, adaptive `foreground.png`, `background.png` and `monochrome.png` (432x432), made by `tools/make_store_art.py` from `art/icon/die_star.png` |
+| `art/` | Painted pictures, loaded through `view/art.gd`: `charms/` (256x256, one per charm id), `awards/` (128x128 medals), `icon/` (1024x1024 launcher icon master, not exported) |
 
 Also in this repository:
 
@@ -130,7 +131,7 @@ Keep the package name and the signing key. Android only installs an update over 
 - All tuning numbers in `.tres`; regenerate with the `tools/` script rather than hand-editing.
 - Seeded `RandomNumberGenerator` and fixed steps, so a level or run replays from its seed.
 - Touch first: hit targets at least 48 dp (about 120 px at 1080 wide); mouse emulation on for desktop.
-- Placeholder art only (`_draw()` shapes, `Label`, `ColorRect`) until an art pass is asked for. UI from Containers.
+- Charm pictures, award medals and the launcher icon are painted PNGs in `art/`. The table, dice, looks and button icons are drawn in code. UI from Containers.
 - Offline. No ads, analytics, network or plugins without asking the owner.
 - Never use names, art, levels or audio of existing games.
 - Git author `Nik <nikhilranjan914@gmail.com>`, Conventional Commit messages, no tool or assistant attribution anywhere.

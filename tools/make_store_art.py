@@ -1,5 +1,5 @@
 """Draws the launcher icons in icon/ and the Google Play icon and feature graphic in docs/store/graphics/.
-Needs Pillow. The feature graphic uses docs/store/graphics/screenshot-1-table.png."""
+Needs Pillow. The icons use art/icon/die_star.png. The feature graphic uses docs/store/graphics/screenshot-1-table.png."""
 import os
 from PIL import Image, ImageDraw, ImageFont
 
@@ -8,23 +8,37 @@ ICON = os.path.join(ROOT, "icon")
 STORE = os.path.join(ROOT, "docs", "store", "graphics")
 PURPLE = (126, 58, 200, 255)
 WHITE = (244, 245, 249, 255)
-RED = (236, 80, 80, 255)
 CLEAR = (0, 0, 0, 0)
 NIGHT = (23, 26, 36)
 MUTED = (190, 196, 212)
 SS = 4
 
 
-def die(size, face, pip):
-    """A die showing five, drawn at 4x and scaled down."""
+# Outline of the star on the die in art/icon/die_star.png, as fractions of the picture.
+STAR = [(0.300, 0.362), (0.373, 0.527), (0.524, 0.591), (0.409, 0.692), (0.430, 0.868),
+        (0.288, 0.762), (0.152, 0.804), (0.178, 0.652), (0.078, 0.485), (0.222, 0.516)]
+
+# Where the three visible faces meet, and the outer end of each edge.
+CORNER = (0.585, 0.310)
+EDGES = [(0.0, 0.180), (1.0, 0.120), (0.540, 1.0)]
+
+
+def die(size):
+    """The painted star die, scaled to a square of the given size."""
+    img = Image.open(os.path.join(ROOT, "art", "icon", "die_star.png")).convert("RGBA")
+    return img.resize((size, size), Image.LANCZOS)
+
+
+def die_shape(size):
+    """The same die as flat faces with the star cut out, for themed icons."""
     big = size * SS
-    img = Image.new("RGBA", (big, big), CLEAR)
-    d = ImageDraw.Draw(img)
-    d.rounded_rectangle([0, 0, big - 1, big - 1], radius=big * 0.2, fill=face)
-    r = big * 0.098
-    for x, y in [(0.24, 0.24), (0.76, 0.24), (0.5, 0.5), (0.24, 0.76), (0.76, 0.76)]:
-        box = [big * x - r, big * y - r, big * x + r, big * y + r]
-        d.ellipse(box, fill=pip)
+    alpha = die(big).getchannel("A")
+    d = ImageDraw.Draw(alpha)
+    for x, y in EDGES:
+        d.line([CORNER[0] * big, CORNER[1] * big, x * big, y * big], fill=0, width=int(big * 0.03))
+    d.polygon([(x * big, y * big) for x, y in STAR], fill=0)
+    img = Image.new("RGBA", (big, big), WHITE)
+    img.putalpha(alpha)
     return img.resize((size, size), Image.LANCZOS)
 
 
@@ -36,19 +50,19 @@ def centred(canvas, mark):
 
 def launcher():
     # Adaptive layers: the mark stays inside the 264 px circle every launcher mask keeps.
-    fg = centred(Image.new("RGBA", (432, 432), CLEAR), die(196, WHITE, RED))
+    fg = centred(Image.new("RGBA", (432, 432), CLEAR), die(250))
     fg.save(os.path.join(ICON, "foreground.png"))
-    mono = centred(Image.new("RGBA", (432, 432), CLEAR), die(196, WHITE, CLEAR))
+    mono = centred(Image.new("RGBA", (432, 432), CLEAR), die_shape(250))
     mono.save(os.path.join(ICON, "monochrome.png"))
     Image.new("RGBA", (432, 432), PURPLE).save(os.path.join(ICON, "background.png"))
     big = Image.new("RGBA", (192 * SS, 192 * SS), CLEAR)
     ImageDraw.Draw(big).rounded_rectangle([0, 0, 192 * SS - 1, 192 * SS - 1], radius=40 * SS, fill=PURPLE)
-    centred(big.resize((192, 192), Image.LANCZOS), die(116, WHITE, RED)).save(os.path.join(ICON, "icon_192.png"))
+    centred(big.resize((192, 192), Image.LANCZOS), die(150)).save(os.path.join(ICON, "icon_192.png"))
 
 
 def store():
     # Play rounds the corners itself, so the store icon is a full square.
-    centred(Image.new("RGBA", (512, 512), PURPLE), die(300, WHITE, RED)).save(os.path.join(STORE, "icon-512.png"))
+    centred(Image.new("RGBA", (512, 512), PURPLE), die(390)).save(os.path.join(STORE, "icon-512.png"))
     shot = Image.open(os.path.join(STORE, "screenshot-1-table.png")).convert("RGB")
     table = shot.crop((40, 754, 1040, 1450))
     table = table.resize((560, 390), Image.LANCZOS)

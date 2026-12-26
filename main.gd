@@ -341,11 +341,14 @@ func _sheet(title: String, rows: Array[Control], intro: String = "", tall: float
 	first.grab_focus.call_deferred()
 
 
-## A card row: bold line, muted line, an optional button on the right.
-func _row(head: String, sub: String, head_color: Color = Ui.TEXT, action: Button = null, swatch: Color = Color(0, 0, 0, 0)) -> PanelContainer:
+## A card row: an optional picture or colour swatch, bold line, muted line, an optional
+## button on the right.
+func _row(head: String, sub: String, head_color: Color = Ui.TEXT, action: Button = null, swatch: Color = Color(0, 0, 0, 0), picture: Texture2D = null) -> PanelContainer:
 	var p: PanelContainer = Ui.panel(Ui.PANEL_HI)
 	var h: HBoxContainer = Ui.hbox(18)
-	if swatch.a > 0.0:
+	if picture != null:
+		h.add_child(Art.view(picture, 88.0))
+	elif swatch.a > 0.0:
 		var sw: Panel = Panel.new()
 		sw.custom_minimum_size = Vector2(64, 64)
 		sw.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -518,7 +521,7 @@ func show_charm_book() -> void:
 		if e.is_empty():
 			rows.append(_row(Str.BOOK_UNSEEN, "", Ui.MUTED, null, Ui.PANEL))
 		else:
-			rows.append(_row(c.title, "%s\n%s" % [c.text, Str.BOOK_ROW % [int(e.get("seen", 0)), int(e.get("owned", 0)), int(e.get("best", 0))]], Ui.TEXT, null, Look.role_color(c.kind)))
+			rows.append(_row(c.title, "%s\n%s" % [c.text, Str.BOOK_ROW % [int(e.get("seen", 0)), int(e.get("owned", 0)), int(e.get("best", 0))]], Ui.TEXT, null, Color(0, 0, 0, 0), Art.charm(c.id)))
 	_sheet(Str.CHARM_BOOK, rows, Str.BOOK_BODY)
 
 
@@ -533,7 +536,7 @@ func show_awards() -> void:
 		if t > 0:
 			head += " · " + Str.TIERS[t]
 		var sub: String = Str.AWARD_MAX if t >= tiers else Str.AWARD_ROW % [Str.award_text(str(a["id"]), Achievements.next_need(a, counters)), mini(have, Achievements.next_need(a, counters)), Achievements.next_need(a, counters)]
-		rows.append(_row(head, sub, Look.CHIPS if t > 0 else Ui.TEXT))
+		rows.append(_row(head, sub, Look.CHIPS if t > 0 else Ui.TEXT, null, Color(0, 0, 0, 0), Art.medal(t)))
 	_sheet(Str.AWARDS_TITLE % [Achievements.earned_tiers(counters), Achievements.total_tiers()], rows)
 
 
