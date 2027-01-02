@@ -7,7 +7,7 @@ The **Play upload** workflow sends the signed bundle of a GitHub release to the 
 
 ## When it runs
 
-- After the Release workflow publishes a new `release` build. It is skipped while the variables below are missing, and for a release that already existed.
+- After the Release workflow publishes a new `release` build. It is skipped while the variables below are missing, for a release that already existed, and when **play** is unticked in a manual run.
 - By hand: Actions > **Play upload** > **Run workflow** with the tag, for example `v1.3.0`. It uses the bundle attached to that release and builds nothing. Use this for older releases and after a failed upload.
 
 Play rejects a version code it has already received, so every upload needs a higher version.

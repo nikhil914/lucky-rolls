@@ -1,9 +1,15 @@
 class_name CharmTile
 extends Button
-## A charm slot: role band with icon, short effect, name. Empty slots draw a dashed outline.
+## A charm slot: role band, picture, short effect, name. Empty slots draw a dashed outline.
 
 ## The darker lower edge of a charm card, which it sinks onto when pressed.
 const LIP: float = 8.0
+## The role coloured strip along the top edge.
+const BAND: float = 20.0
+## Height of the picture on a card that also shows text.
+const PICTURE: float = 84.0
+const PICTURE_GAP: float = 4.0
+const TEXT_TOP: float = BAND + PICTURE + PICTURE_GAP - 2.0
 
 var charm: CharmDef
 var selected: bool = false:
@@ -23,8 +29,9 @@ var fired: bool = false:
 		fired = v
 		queue_redraw()
 
-## Hides the name line, for places that print the name beside the tile.
+## Picture only, for places that print the name and the effect beside the tile.
 var compact: bool = false
+var _picture: Texture2D
 var _effect: Label
 var _name: Label
 var _tween: Tween
@@ -47,7 +54,7 @@ func _ready() -> void:
 	clip_contents = false
 	var box: VBoxContainer = Ui.vbox(2)
 	box.set_anchors_preset(Control.PRESET_FULL_RECT)
-	box.offset_top = custom_minimum_size.y * 0.3
+	box.offset_top = TEXT_TOP
 	box.offset_left = 8
 	box.offset_right = -8
 	box.offset_bottom = -8 - LIP
@@ -59,6 +66,7 @@ func _ready() -> void:
 	button_up.connect(_sink.bind(0.0))
 	_effect = Ui.label("", Look.LABEL, Ui.TEXT)
 	_name = Ui.label("", Look.CAPTION, Ui.MUTED)
+	_effect.add_theme_constant_override("line_spacing", -10)
 	_name.add_theme_constant_override("line_spacing", -12)
 	for l: Label in [_effect, _name]:
 		l.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -67,7 +75,9 @@ func _ready() -> void:
 	if charm != null:
 		_effect.text = Str.charm_short(charm)
 		_name.text = charm.title
-		_name.visible = not compact
+		box.visible = not compact
+		_picture = Art.charm(charm.id)
+		texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 		accessibility_name = "%s: %s" % [charm.title, charm.text]
 	else:
 		accessibility_name = Str.EMPTY_SLOT
@@ -77,7 +87,7 @@ func _ready() -> void:
 
 
 func _sink(depth: float) -> void:
-	_box.offset_top = custom_minimum_size.y * 0.3 + depth
+	_box.offset_top = TEXT_TOP + depth
 	_box.offset_bottom = -8 - LIP + depth
 	queue_redraw()
 
@@ -112,12 +122,14 @@ func _draw() -> void:
 		card.shadow_size = int(8.0 + maxf(0.0, pulse_amount) * 14.0)
 	draw_style_box(card, Rect2(0.0, sink, r.size.x, r.size.y - sink))
 	r = Rect2(0.0, sink, r.size.x, r.size.y - LIP)
-	var band: Rect2 = Rect2(r.position, Vector2(r.size.x, size.y * 0.27))
-	var band_box: StyleBoxFlat = Ui.box(role, 24)
+	var band: Rect2 = Rect2(r.position, Vector2(r.size.x, BAND))
+	var band_box: StyleBoxFlat = Ui.box(role, 22)
 	band_box.corner_radius_bottom_left = 0
 	band_box.corner_radius_bottom_right = 0
 	draw_style_box(band_box, band)
-	Glyph.draw(self, Look.role_icon(charm.kind), band.get_center(), band.size.y * 0.34, Ui.BG)
+	var side: float = r.size.y - BAND - PICTURE_GAP * 2.0 if compact else PICTURE
+	side = minf(side, r.size.x - 12.0)
+	draw_texture_rect(_picture, Rect2((r.size.x - side) * 0.5, r.position.y + BAND + PICTURE_GAP, side, side), false)
 	if fired or selected or has_focus():
 		var edge: StyleBoxFlat = Ui.box(Color(0, 0, 0, 0), 24)
 		edge.border_color = Ui.TEXT if selected or has_focus() else role

@@ -68,9 +68,7 @@ static func _hand_row(h: HandDef, example: Array) -> Control:
 
 static func _charm_row(c: CharmDef) -> Control:
 	var row: HBoxContainer = Ui.hbox(16)
-	var g: GlyphView = GlyphView.make(Look.role_icon(c.kind), Look.role_color(c.kind), 48.0)
-	g.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	row.add_child(g)
+	row.add_child(Art.view(Art.charm(c.id), 88.0))
 	var l: Label = Ui.label("%s: %s" % [c.title, c.text], Look.CAPTION, Ui.TEXT, HORIZONTAL_ALIGNMENT_LEFT)
 	l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(l)

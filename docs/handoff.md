@@ -9,7 +9,7 @@ Everything needed to pick up Lucky Rolls as its own project, without reading the
 | Game | Lucky Rolls |
 | Type | Standalone Android app, portrait |
 | Package | `com.redbrickdev.luckyrolls` |
-| Version | 1.3.0 (version code 10300) |
+| Version | 1.4.0 (version code 10400) |
 | Engine | Godot 4.6.3 stable, GDScript, Compatibility renderer |
 | Tests | GUT 9.6.1, kept in `addons/gut` |
 | Code | [nikhil914/lucky-rolls](https://github.com/nikhil914/lucky-rolls), split out of [`apps/lucky_rolls/`](https://github.com/nikhil914/rolling-towers/tree/main/apps/lucky_rolls) in [nikhil914/rolling-towers](https://github.com/nikhil914/rolling-towers) with its history |
@@ -74,7 +74,8 @@ All paths are relative to the repository root.
 | `tools/` | `make_data.gd` regenerates the balance data. Run with `godot --headless --path . -s res://tools/make_data.gd`. The tuning tables live at the top of that script. `test.sh`, `build_apk.sh` and `shot.sh` (+ `shot.gd`) run the tests, export the APK and take screenshots |
 | `tests/unit/` | GUT tests (97): rules, streak, goals, stats, awards and looks, progress and save migration, feel and quality, the 3D stage, safe area and touch sizes |
 | `kit/` | Shell shared with the other small games, first copied from [`apps/_kit/`](https://github.com/nikhil914/rolling-towers/tree/main/apps/_kit) in rolling-towers and now kept here: `save.gd` (JSON save in `user://save.json`), `sfx.gd` (synthesised tones and haptics), `shell.gd` (title, level grid, settings, results, Android back), `ui.gd`, `star_row.gd`, Fredoka font and its OFL licence |
-| `icon/` | `icon_192.png`, adaptive `foreground.png`, `background.png` and `monochrome.png` (432x432), drawn by `tools/make_store_art.py` |
+| `icon/` | `icon_192.png`, adaptive `foreground.png`, `background.png` and `monochrome.png` (432x432), made by `tools/make_store_art.py` from `art/icon/die_star.png` |
+| `art/` | Painted pictures, loaded through `view/art.gd`: `charms/` (256x256, one per charm id), `awards/` (128x128 medals), `icon/` (1024x1024 launcher icon master, not exported) |
 
 Also in this repository:
 
@@ -116,7 +117,7 @@ The `daily` key now keeps scored results for 60 days instead of one. A 1.1 save 
 
 Release (signed APK on GitHub):
 
-1. Bump `config/version` in `project.godot`, and `version/code` in both presets of `export_presets.cfg` to match (1.3.0 is 10300; `tools/build_release.sh` sets it).
+1. Bump `config/version` in `project.godot`, and `version/code` in both presets of `export_presets.cfg` to match (1.4.0 is 10400; `tools/build_release.sh` sets it).
 2. Add notes at `docs/release-notes/vX.Y.Z.md`.
 3. Publish a GitHub release with tag `vX.Y.Z`, or run the **Release** workflow by hand with that tag ([Actions](https://github.com/nikhil914/lucky-rolls/actions/workflows/release.yml)). `build: release` signs with the repository secrets `RELEASE_KEYSTORE_BASE64`, `RELEASE_KEYSTORE_PASSWORD`, `RELEASE_KEY_ALIAS`, `RELEASE_KEY_PASSWORD`; `build: debug` makes `com.redbrickdev.luckyrolls.debug` that installs next to the release app.
 4. Without the four secrets in this repository, a `release` build falls back to a debug APK.
@@ -130,7 +131,7 @@ Keep the package name and the signing key. Android only installs an update over 
 - All tuning numbers in `.tres`; regenerate with the `tools/` script rather than hand-editing.
 - Seeded `RandomNumberGenerator` and fixed steps, so a level or run replays from its seed.
 - Touch first: hit targets at least 48 dp (about 120 px at 1080 wide); mouse emulation on for desktop.
-- Placeholder art only (`_draw()` shapes, `Label`, `ColorRect`) until an art pass is asked for. UI from Containers.
+- Charm pictures, award medals and the launcher icon are painted PNGs in `art/`. The table, dice, looks and button icons are drawn in code. UI from Containers.
 - Offline. No ads, analytics, network or plugins without asking the owner.
 - Never use names, art, levels or audio of existing games.
 - Git author `Nik <nikhilranjan914@gmail.com>`, Conventional Commit messages, no tool or assistant attribution anywhere.
@@ -146,4 +147,4 @@ Keep the package name and the signing key. Android only installs an update over 
 
 Paste this as the first message or the project instructions of a new project for this game:
 
-> You are working on **Lucky Rolls**, a small offline Android game in Godot 4.6.3 (GDScript, static typing, Compatibility renderer, portrait 1080x1920), package `com.redbrickdev.luckyrolls`, current version 1.3.0. The code is at https://github.com/nikhil914/lucky-rolls. Read `docs/handoff.md` first. Rules live in `rules/` with no Node dependencies, views in `view/`, balance in `data/*.tres`, GUT tests in `tests/unit/`. Run `tools/test.sh` before every commit; it must pass with no errors or warnings. Follow the project rules in that file.
+> You are working on **Lucky Rolls**, a small offline Android game in Godot 4.6.3 (GDScript, static typing, Compatibility renderer, portrait 1080x1920), package `com.redbrickdev.luckyrolls`, current version 1.4.0. The code is at https://github.com/nikhil914/lucky-rolls. Read `docs/handoff.md` first. Rules live in `rules/` with no Node dependencies, views in `view/`, balance in `data/*.tres`, GUT tests in `tests/unit/`. Run `tools/test.sh` before every commit; it must pass with no errors or warnings. Follow the project rules in that file.

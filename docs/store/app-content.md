@@ -41,7 +41,8 @@ Basis: `rules/run_state.gd` (coins and shop) and `rules/scorer.gd` (scoring).
 ## Target audience and content
 
 - Target age groups: 13-15, 16-17, 18 and over.
-- If asked whether the store listing could unintentionally appeal to children: **No**. The art is a wooden dice table with no characters, animals or cartoon animation, which are what Google names as signs of appeal to children.
+- If asked whether the store listing could unintentionally appeal to children: **No**. The listing shows a wooden dice table and painted objects such as a ladder and a clover, with no characters, animals or cartoon animation. Google gives young characters and youthful animation in the graphics as [reasons to reject a listing](https://support.google.com/googleplay/android-developer/answer/9867159).
+- In the game, two of the twelve charm pictures (Pair Pals and Crowd) are small wooden dolls. They are kept out of the store graphics on purpose. If Google objects to them anyway, change those two pictures and keep the 13+ age groups.
 
 Leave the under-13 groups out: a dice game with casino-like imagery does not belong in the Families programme.
 

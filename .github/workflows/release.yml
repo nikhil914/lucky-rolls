@@ -17,6 +17,10 @@ on:
         description: Untick to only build. The files stay on the run page and no release is made.
         type: boolean
         default: true
+      play:
+        description: Also send a new release to Google Play internal testing
+        type: boolean
+        default: true
 
 concurrency:
   group: ${{ github.workflow }}-${{ inputs.tag || github.event.release.tag_name }}
@@ -218,7 +222,7 @@ jobs:
 
   play:
     needs: apk
-    if: needs.apk.outputs.play == 'true' && vars.GCP_WORKLOAD_IDENTITY_PROVIDER != '' && vars.PLAY_SERVICE_ACCOUNT != ''
+    if: needs.apk.outputs.play == 'true' && (github.event_name == 'release' || inputs.play) && vars.GCP_WORKLOAD_IDENTITY_PROVIDER != '' && vars.PLAY_SERVICE_ACCOUNT != ''
     permissions:
       contents: read
       id-token: write
