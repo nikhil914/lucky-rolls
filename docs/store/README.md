@@ -30,6 +30,8 @@ GODOT=/path/to/godot tools/build_release.sh      # tests, then build/lucky-rolls
 
 The version code comes from `config/version` (1.3.0 becomes 10300), so every Play upload needs a higher `config/version` than the last.
 
+New releases go to internal testing by themselves once [play-upload.md](play-upload.md) is set up.
+
 ## Steps in Play Console
 
 These need you, in the browser. Do them in order.
