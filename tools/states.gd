@@ -63,7 +63,8 @@ func _table(main: Node, state: String) -> void:
 	run.die_faces[4] = PackedInt32Array([Scorer.STAR, 2, 3, 4, 5, 6])
 	if _store:
 		run.table = 4
-		run.charms.append(def.charms[8])
+		# No charms with figures on them: Play reads those in a listing as meant for children.
+		run.charms.assign([def.charms[10], def.charms[2], def.charms[1], def.charms[11]])
 		run.table_score = int(run.target() * 0.45)
 	if state == "last":
 		run.hands_left = 1
@@ -75,6 +76,8 @@ func _table(main: Node, state: String) -> void:
 		run.table = 4 if _store else 1
 		run.phase = RunState.Phase.SHOP
 		run.call("_fill_shop")
+		if _store:
+			run.offers.assign([def.charms[9], def.charms[6], def.charms[3]])
 	if state == "cleared":
 		run.table_score = run.target() - 10
 	view.set("run", run)

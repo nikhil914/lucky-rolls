@@ -68,8 +68,8 @@ Play asks for alt text with each image (140 characters at most for the feature g
 | File | Alt text |
 | --- | --- |
 | feature-graphic.png | Lucky Rolls title beside a dice table with four sixes held on a wooden rail |
-| screenshot-1-table.png | Table 5 of 8 with four sixes held and a four of a kind ready to score |
-| screenshot-2-cleared.png | Chips burst over the dice as a hand beats the table target |
+| screenshot-1-table.png | Table 5 of 8 with four painted charms, four sixes held and a four of a kind ready to score |
+| screenshot-2-cleared.png | Gold sparks over the scoring dice as a hand beats the table target |
 | screenshot-3-shop.png | Charm shop with three charms for sale and four held |
 | screenshot-4-daily.png | Daily run sheet with a six day streak and past results |
 | screenshot-5-looks.png | Looks sheet with dice styles earned by playing |
@@ -78,7 +78,8 @@ Play asks for alt text with each image (140 characters at most for the feature g
 Keep screenshot 1, a hand being held at the table, first. The screenshots come from the `store_` states:
 
 ```sh
-RES=1080x1920 tools/states.sh /tmp/shots store_held store_cleared store_shop store_daily store_looks store_title
+RES=1080x1920 tools/states.sh /tmp/shots store_held store_shop store_daily store_looks store_title
+WAIT=60 RES=1080x1920 tools/states.sh /tmp/shots store_cleared
 ```
 
 They are saved with an alpha channel, which Play does not accept, so convert them to RGB before copying them here. Then run `python3 tools/make_store_art.py` to redraw the icons and the feature graphic.
